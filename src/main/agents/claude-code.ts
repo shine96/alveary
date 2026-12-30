@@ -8,7 +8,7 @@ import {
   tool,
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { AgentDriver, TeamTool, ToolRequest, TurnOptions } from './driver';
+import type { AgentDriver, Gateway, TeamTool, ToolRequest, TurnOptions } from './driver';
 
 /** 只开放能翻译成 ToolRequest 的工具。增加工具时要同时改 `toRequest`。 */
 const TOOLS = [
@@ -88,15 +88,44 @@ export function toRequest(callId: string, tool: string, raw: unknown): ToolReque
   }
 }
 
-function environment(gatewayUrl: string | undefined): Record<string, string | undefined> {
-  if (!gatewayUrl) return process.env;
-  return {
-    ...process.env,
-    ANTHROPIC_BASE_URL: gatewayUrl,
-    // magpie 在本机接受任意值。清掉真实密钥，别把它发给网关。
-    ANTHROPIC_AUTH_TOKEN: 'magpie',
-    ANTHROPIC_API_KEY: undefined,
-  };
+/** 用户 shell 里可能设过这些，会让 Claude Code 绕开转发服务，或者换成别的模型。 */
+const PROVIDER_VARIABLES = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_MODEL',
+  'ANTHROPIC_SMALL_FAST_MODEL',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CODE_USE_VERTEX',
+];
+
+export function environment(
+  gateway: Gateway | undefined,
+  model: string | undefined,
+  base: Record<string, string | undefined> = process.env,
+): Record<string, string | undefined> {
+  if (!gateway) return base;
+  const env = { ...base };
+  for (const name of PROVIDER_VARIABLES) env[name] = undefined;
+  env.ANTHROPIC_BASE_URL = gateway.url;
+  env.ANTHROPIC_AUTH_TOKEN = gateway.token;
+  // 设了代理的电脑上，本机地址也会被发给代理。
+  const direct = [base.NO_PROXY ?? base.no_proxy, '127.0.0.1'].filter(Boolean).join(',');
+  env.NO_PROXY = direct;
+  env.no_proxy = direct;
+  // 起标题之类的小任务默认用 Haiku，别的厂商没有这个模型。
+  for (const family of ['FABLE', 'OPUS', 'SONNET', 'HAIKU']) {
+    env[`ANTHROPIC_DEFAULT_${family}_MODEL`] = model;
+  }
+  env.CLAUDE_CODE_SUBAGENT_MODEL = model;
+  if (!gateway.official) {
+    env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS = '1';
+    // Claude Code 会把不认识的模型当成 100 万上下文，大多数模型没有这么长。
+    env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '200000';
+  }
+  return env;
 }
 
 function teamServer(tools: TeamTool[]) {
@@ -180,7 +209,7 @@ export const claudeCodeDriver: AgentDriver = {
           cwd: options.cwd,
           abortController,
           ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
-          env: environment(options.gatewayUrl),
+          env: environment(options.gateway, options.model),
           tools: TOOLS,
           permissionMode: 'default',
           // 不读取用户和项目的 Claude 设置：里面的放行规则和 hooks 会绕过项目规则。

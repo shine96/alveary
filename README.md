@@ -24,7 +24,9 @@ Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群
 - 也可以单独和一个 Bot 对话。由 Claude Code 执行工作，敏感操作先问你
 - 输入框支持 skill（输入 `/`）、模型、思考程度和图片
 - 用 ⌘K 搜索 Bot、记忆、通信和决策
-- 检测本机安装的代理，读取 magpie 的路由组和模型
+- 接入各大模型厂商：Anthropic、OpenAI、Gemini、Grok、DeepSeek、通义千问、Kimi、智谱、豆包、MiniMax、混元、千帆、小米 MiMo、阶跃星辰、硅基流动、OpenRouter，也可以添加自定义供应商
+- 密钥加密保存在本机，Bot 读不到
+- 检测本机安装的代理
 - 三套主题：暖白纸感、冷灰、深色
 
 其他代理还在做，完整清单见 [docs/ROADMAP.md](docs/ROADMAP.md)。
@@ -57,14 +59,13 @@ npm install
 npm run dev
 ```
 
-如果装有 [magpie](https://github.com/yetone/magpie)，先启动它，Alveary 会自动连接 `127.0.0.1:3425`。没有 magpie 也能使用 Alveary。
-
 要让 Bot 执行工作，准备以下任意一种：
 
-- **magpie**：在 Bot 的“模型”里填 magpie 的模型 ID，例如 `deepseek/deepseek-chat`。
-- **Anthropic API 密钥**：设置环境变量 `ANTHROPIC_API_KEY` 后，从终端启动 Alveary。
+- **模型厂商的密钥**：在“设置 → 模型”里选择厂商，填写密钥，读取并勾选要用的模型。
+- **自定义供应商**：在同一页填写接口地址，支持 Claude 和 OpenAI 兼容格式，例如 [magpie](https://github.com/yetone/magpie)、Ollama 或公司内部的网关。
+- **Claude Code 账号**：这台电脑上已经登录 Claude Code 的话，不用设置。
 
-所有数据都保存在本机的应用数据目录里：项目在 `hives.json`，每个 Bot 的角色定义在 `bots/` 下各自的 `SOUL.md`，审计记录在 `audit.jsonl`。
+所有数据都保存在本机的应用数据目录里：项目在 `hives.json`，每个 Bot 的角色定义在 `bots/` 下各自的 `SOUL.md`，审计记录在 `audit.jsonl`，加密后的密钥在 `providers.json`。
 
 ## 项目里有什么
 

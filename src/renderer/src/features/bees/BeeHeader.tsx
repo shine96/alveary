@@ -1,5 +1,6 @@
 import { RUNTIMES } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
+import type { Provider } from '@shared/providers';
 import { useState } from 'react';
 import { BeeGlyph } from '../../components/BeeGlyph';
 import { Modal } from '../../components/Modal';
@@ -9,10 +10,11 @@ import { BeeEditor } from './BeeEditor';
 interface BeeHeaderProps {
   hive: Hive;
   bee: Bee;
+  providers: Provider[];
   dispatch: Dispatch;
 }
 
-export function BeeHeader({ hive, bee, dispatch }: BeeHeaderProps) {
+export function BeeHeader({ hive, bee, providers, dispatch }: BeeHeaderProps) {
   const [dialog, setDialog] = useState<'edit' | 'remove' | null>(null);
   const closeDialog = () => setDialog(null);
   const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
@@ -46,7 +48,13 @@ export function BeeHeader({ hive, bee, dispatch }: BeeHeaderProps) {
         </span>
       </div>
       {dialog === 'edit' && (
-        <BeeEditor hive={hive} bee={bee} dispatch={dispatch} onClose={closeDialog} />
+        <BeeEditor
+          hive={hive}
+          bee={bee}
+          providers={providers}
+          dispatch={dispatch}
+          onClose={closeDialog}
+        />
       )}
       {dialog === 'remove' && (
         <Modal

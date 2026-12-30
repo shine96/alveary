@@ -1,6 +1,6 @@
 import { RUNTIMES } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
-import type { MagpieStatus } from '@shared/magpie';
+import { describeModel, type Provider } from '@shared/providers';
 import type { Session } from '@shared/session';
 import { leadOf, TEAM_MODES } from '@shared/team';
 import { Composer } from './Composer';
@@ -11,7 +11,7 @@ interface ChatViewProps {
   /** 省略时是和整个团队对话。 */
   bee?: Bee;
   sessions: Session[];
-  magpie: MagpieStatus | null;
+  providers: Provider[];
   onAddBee(): void;
 }
 
@@ -44,7 +44,7 @@ function Intro({ hive, bee }: { hive: Hive; bee: Bee | undefined }) {
   );
 }
 
-export function ChatView({ hive, bee, sessions, magpie, onAddBee }: ChatViewProps) {
+export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewProps) {
   const threadId = bee?.id ?? hive.id;
   const session = sessions.find((candidate) => candidate.threadId === threadId);
 
@@ -76,9 +76,9 @@ export function ChatView({ hive, bee, sessions, magpie, onAddBee }: ChatViewProp
         placeholder={
           bee ? `交代给 ${bee.name}，输入 / 使用 skill` : '交代给团队，输入 / 使用 skill'
         }
-        defaultModel={bee ? bee.model || '默认模型' : '各 Bot 自己的模型'}
+        defaultModel={bee ? describeModel(bee.model, providers) || '默认模型' : '各 Bot 自己的模型'}
         running={session?.running ?? false}
-        magpie={magpie}
+        providers={providers}
       />
     </main>
   );

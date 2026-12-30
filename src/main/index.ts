@@ -1,11 +1,14 @@
 import { join } from 'node:path';
 import { IPC_EVENT } from '@shared/ipc';
-import { app, BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, net, safeStorage, session } from 'electron';
 import { claudeCodeDriver } from './agents/claude-code';
 import { AuditLog } from './hives/audit-log';
 import { SoulStore } from './hives/soul-store';
 import { HiveStore } from './hives/store';
 import { registerIpc } from './ipc';
+import { ModelGateway } from './providers/gateway';
+import { createSend } from './providers/http';
+import { ProviderStore } from './providers/store';
 import { SessionManager } from './sessions/manager';
 import { SettingsStore } from './settings-store';
 import { startUpdates } from './updates';
@@ -40,7 +43,19 @@ if (!app.requestSingleInstanceLock()) {
       new SoulStore(join(data, 'bots')),
       (folder) => pickedFolders.has(folder),
     );
+    const providers = new ProviderStore(join(data, 'providers.json'), {
+      isAvailable: () =>
+        safeStorage.isEncryptionAvailable() &&
+        // Linux 没有钥匙串时会退回固定密码，等于没加密。
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+      encrypt: (text) => safeStorage.encryptString(text).toString('base64'),
+      decrypt: (secret) => safeStorage.decryptString(Buffer.from(secret, 'base64')),
+    });
     await Promise.all([settings.load(), hives.load()]);
+    await providers.load(hives.snapshot.hives.flatMap((hive) => hive.bees.map((bee) => bee.model)));
+    // Chromium 的网络栈会用系统代理和系统证书，Node 的不会。
+    const send = createSend((url, init) => net.fetch(url as string, init));
+    const gateway = new ModelGateway((id) => providers.connect(id), send);
     const broadcast = (channel: string, payload: unknown) => {
       for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
     };
@@ -48,17 +63,21 @@ if (!app.requestSingleInstanceLock()) {
       hives,
       audit,
       { 'claude-agent-sdk': claudeCodeDriver },
+      gateway,
       {
         session: (changed) => broadcast(IPC_EVENT.sessionChanged, changed),
         hives: (changed) => broadcast(IPC_EVENT.hivesChanged, changed),
       },
     );
-    app.on('will-quit', () => sessions.stopAll());
+    app.on('will-quit', () => {
+      sessions.stopAll();
+      void gateway.stop();
+    });
     const updater = startUpdates(
       () => settings.value.autoUpdate,
       (state) => broadcast(IPC_EVENT.updateChanged, state),
     );
-    registerIpc({ settings, hives, audit, pickedFolders, sessions, updater });
+    registerIpc({ settings, providers, send, hives, audit, pickedFolders, sessions, updater });
     createWindow(settings.value.theme);
 
     app.on('activate', () => {

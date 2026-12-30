@@ -14,16 +14,19 @@ import { PropolisView } from './features/propolis/PropolisView';
 import { QuorumView } from './features/quorum/QuorumView';
 import { SearchPalette } from './features/search/SearchPalette';
 import { ChatView } from './features/sessions/ChatView';
-import { SettingsView } from './features/settings/SettingsView';
+import { SettingsDialog } from './features/settings/SettingsDialog';
 import { WaggleView } from './features/waggle/WaggleView';
-import { isSettingsView, type Navigate, type ViewId } from './routes';
+import { isSettingsView, type Navigate, type ProjectViewId, type SettingsViewId } from './routes';
 import { NoticeContext, useHives } from './useHives';
-import { useMagpie } from './useMagpie';
+import { useProviders } from './useProviders';
 import { useSessions } from './useSessions';
 import { useUpdate } from './useUpdate';
 
 export function App({ initialSettings }: { initialSettings: Settings }) {
-  const [place, setPlace] = useState<{ view: ViewId; itemId?: string }>({ view: 'chat' });
+  const [place, setPlace] = useState<{ view: ProjectViewId | 'bee'; itemId?: string }>({
+    view: 'chat',
+  });
+  const [settingsGroup, setSettingsGroup] = useState<SettingsViewId | null>(null);
   const [theme, setTheme] = useState(initialSettings.theme);
   const [autoUpdate, setAutoUpdate] = useState(initialSettings.autoUpdate);
   const [activeId, setActiveId] = useState(initialSettings.activeHiveId);
@@ -31,12 +34,15 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [addingBee, setAddingBee] = useState(false);
   const [searching, setSearching] = useState(false);
   const { hives, dispatch, notice, dismissNotice } = useHives();
-  const magpie = useMagpie();
+  const providers = useProviders();
   const update = useUpdate();
 
   const hive = hives?.find((candidate) => candidate.id === activeId) ?? hives?.[0];
   const sessions = useSessions(hive?.id);
-  const navigate: Navigate = (view, itemId) => setPlace({ view, ...(itemId ? { itemId } : {}) });
+  const navigate: Navigate = (view, itemId) => {
+    if (isSettingsView(view)) setSettingsGroup(view);
+    else setPlace({ view, ...(itemId ? { itemId } : {}) });
+  };
 
   const openHive = useCallback((hiveId: string) => {
     setActiveId(hiveId);
@@ -98,7 +104,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           <ChatView
             hive={current}
             sessions={sessions}
-            magpie={magpie.status}
+            providers={providers.list ?? []}
             onAddBee={() => setAddingBee(true)}
           />
         );
@@ -106,20 +112,6 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   }
 
   function renderPane() {
-    if (isSettingsView(place.view)) {
-      return (
-        <SettingsView
-          group={place.view}
-          hives={hives ?? []}
-          magpie={magpie}
-          update={update}
-          theme={theme}
-          onThemeChange={changeTheme}
-          autoUpdate={autoUpdate}
-          onAutoUpdateChange={changeAutoUpdate}
-        />
-      );
-    }
     if (!hives) return <main className="page" aria-busy="true" />;
     if (!hive) return <NoHive onCreate={() => setCreating(true)} onOpenSample={openSample} />;
 
@@ -127,13 +119,19 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     if (bee) {
       return (
         <div className="pane">
-          <BeeHeader key={bee.id} hive={hive} bee={bee} dispatch={dispatch} />
+          <BeeHeader
+            key={bee.id}
+            hive={hive}
+            bee={bee}
+            providers={providers.list ?? []}
+            dispatch={dispatch}
+          />
           <div className="pane-body">
             <ChatView
               hive={hive}
               bee={bee}
               sessions={sessions}
-              magpie={magpie.status}
+              providers={providers.list ?? []}
               onAddBee={() => setAddingBee(true)}
             />
           </div>
@@ -186,7 +184,26 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           <CreateHive dispatch={dispatch} onCreated={openHive} onClose={() => setCreating(false)} />
         )}
         {addingBee && hive && (
-          <BeeEditor hive={hive} dispatch={dispatch} onClose={() => setAddingBee(false)} />
+          <BeeEditor
+            hive={hive}
+            providers={providers.list ?? []}
+            dispatch={dispatch}
+            onClose={() => setAddingBee(false)}
+          />
+        )}
+        {settingsGroup && (
+          <SettingsDialog
+            group={settingsGroup}
+            onGroupChange={setSettingsGroup}
+            onClose={() => setSettingsGroup(null)}
+            hives={hives ?? []}
+            providers={providers}
+            update={update}
+            theme={theme}
+            onThemeChange={changeTheme}
+            autoUpdate={autoUpdate}
+            onAutoUpdateChange={changeAutoUpdate}
+          />
         )}
         {searching && (
           <SearchPalette hive={hive} onNavigate={navigate} onClose={() => setSearching(false)} />

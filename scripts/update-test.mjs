@@ -141,9 +141,11 @@ const click = (text) =>
     `[...document.querySelectorAll('button')].find((b) => b.textContent.includes(${JSON.stringify(text)})).click()`,
   );
 
-/** 版本号在设置页里。界面还没好时 click 会没有效果，由 until 重试。 */
+/** 版本号在设置的“更新”分组里。界面还没好时 click 会没有效果，由 until 重试。 */
 const showsVersion = (version) => async () => {
   await click('设置');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  await click('更新');
   await new Promise((resolve) => setTimeout(resolve, 200));
   return shows(`Alveary ${version}`)();
 };

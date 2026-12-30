@@ -9,6 +9,17 @@ import { SoulStore } from '../hives/soul-store';
 import { HiveStore } from '../hives/store';
 import { SessionManager } from './manager';
 
+/** 用 `供应商:模型` 时返回一条转发路线。 */
+const closed: string[] = [];
+const gateway = {
+  open: async (ref: string) => {
+    const model = ref.split(':')[1];
+    if (!model) return null;
+    const route = { url: 'http://127.0.0.1:1', token: ref, official: false };
+    return { model, gateway: route, close: () => void closed.push(ref) };
+  },
+};
+
 const run = (command: string): ToolRequest => ({
   callId: command,
   kind: 'command',
@@ -46,6 +57,7 @@ describe('SessionManager', () => {
       store,
       audit,
       { 'claude-agent-sdk': fakeDriver(requests, executed) },
+      gateway,
       { session: () => {}, hives: () => {} },
     );
   const say = (manager: SessionManager, extra: object = {}) =>
@@ -156,12 +168,10 @@ describe('SessionManager', () => {
           yield { type: 'text', text };
         },
       };
-      const manager = new SessionManager(
-        store,
-        audit,
-        { 'claude-agent-sdk': driver },
-        { session: () => {}, hives: () => {} },
-      );
+      const manager = new SessionManager(store, audit, { 'claude-agent-sdk': driver }, gateway, {
+        session: () => {},
+        hives: () => {},
+      });
       return { manager, calls };
     };
     const use = (options: TurnOptions, name: string, input: Record<string, string>) =>
@@ -176,7 +186,7 @@ describe('SessionManager', () => {
         instructions: 'R',
         icon: 'cube',
         runtimeId: 'claude-code',
-        model: 'own/model',
+        model: 'own:model',
       };
       await store.dispatch({ type: 'bee.add', hiveId, profile });
     });
@@ -197,7 +207,8 @@ describe('SessionManager', () => {
       const [lead, worker] = calls;
       expect(lead?.options).toMatchObject({ effort: 'high', images: [image] });
       expect(worker?.options).toMatchObject({ effort: 'high', images: [], tools: [] });
-      expect(worker?.options).toMatchObject({ model: 'own/model', gatewayUrl: expect.any(String) });
+      expect(worker?.options).toMatchObject({ model: 'model', gateway: { token: 'own:model' } });
+      expect(closed).toContain('own:model');
       await vi.waitFor(() =>
         expect(store.snapshot.hives[0]?.waggle).toMatchObject([{ kind: 'handoff', text: 'build' }]),
       );

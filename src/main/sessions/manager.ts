@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { RUNTIMES, type RuntimeTransport } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
-import { MAGPIE_URL } from '@shared/magpie';
 import { RULES } from '@shared/rules';
 import type { PromptInput, Session, SessionItem } from '@shared/session';
 import type { AgentDriver, TeamTool, ToolRequest } from '../agents/driver';
 import type { AuditLog } from '../hives/audit-log';
 import type { HiveStore } from '../hives/store';
+import type { ModelGateway, OpenRoute } from '../providers/gateway';
 import { judge, type Ruling } from './policy';
 import { promptInput } from './prompt-input';
 import { withSkill } from './skills';
@@ -77,6 +77,7 @@ export class SessionManager {
     private readonly hives: HiveStore,
     private readonly audit: AuditLog,
     private readonly drivers: Partial<Record<RuntimeTransport, AgentDriver>>,
+    private readonly gateway: Pick<ModelGateway, 'open'>,
     private readonly notify: {
       session(session: Session): void;
       hives(hives: Hive[]): void;
@@ -257,16 +258,16 @@ export class SessionManager {
     const model = run.input.model ?? current.model;
     const resume = thread.resume.get(bee.id);
     let last = '';
+    let route: OpenRoute | null = null;
     try {
+      route = await this.gateway.open(model, run.input.effort);
       const events = driver.runTurn({
         prompt,
         images: options.images,
         cwd: run.folder,
         instructions: instructionsFor(hive, current, options.brief),
         tools: options.tools,
-        ...(model ? { model } : {}),
-        // magpie 的模型 ID 都带斜杠，代理自己的不带。
-        ...(model.includes('/') ? { gatewayUrl: MAGPIE_URL } : {}),
+        ...(route ? { model: route.model, gateway: route.gateway } : model ? { model } : {}),
         ...(run.input.effort ? { effort: run.input.effort } : {}),
         ...(resume ? { resume } : {}),
         signal,
@@ -309,6 +310,8 @@ export class SessionManager {
         this.#endTurn(context, 'failed', '执行出错');
       }
       throw error;
+    } finally {
+      route?.close();
     }
   }
 

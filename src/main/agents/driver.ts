@@ -30,6 +30,14 @@ export interface TeamTool {
   run(input: Record<string, unknown>): Promise<string>;
 }
 
+/** 应用内的模型转发服务。代理只拿到一次性令牌，接触不到真实密钥。 */
+export interface Gateway {
+  url: string;
+  token: string;
+  /** 背后是 Anthropic 自己的接口，不需要为兼容做取舍。 */
+  official: boolean;
+}
+
 export interface TurnOptions {
   prompt: string;
   images: ImageInput[];
@@ -41,8 +49,8 @@ export interface TurnOptions {
   instructions: string;
   /** 省略时使用代理自己的默认模型。 */
   model?: string;
-  /** 设置后经由 magpie 请求模型。 */
-  gatewayUrl?: string;
+  /** 设置后经由它请求模型。省略时用代理自己的登录账号。 */
+  gateway?: Gateway;
   /** 上一轮 `session` 事件给出的 id。 */
   resume?: string;
   signal: AbortSignal;

@@ -1,11 +1,14 @@
 import { writeFile } from 'node:fs/promises';
 import { IPC } from '@shared/ipc';
+import type { ModelsResult } from '@shared/providers';
 import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, shell } from 'electron';
 import { detectRuntimes } from './agents/detect';
 import { getPermissions, openPrivacyPane } from './computer';
 import { type AuditLog, toCsv } from './hives/audit-log';
 import type { HiveStore } from './hives/store';
-import { getMagpieStatus } from './magpie/client';
+import { fetchModels } from './providers/connection';
+import type { Send } from './providers/http';
+import type { ProviderStore } from './providers/store';
 import type { SessionManager } from './sessions/manager';
 import { listSkills } from './sessions/skills';
 import type { SettingsStore } from './settings-store';
@@ -30,6 +33,8 @@ function handle<Result>(
 
 interface Services {
   settings: SettingsStore;
+  providers: ProviderStore;
+  send: Send;
   hives: HiveStore;
   audit: AuditLog;
   pickedFolders: Set<string>;
@@ -39,6 +44,8 @@ interface Services {
 
 export function registerIpc({
   settings,
+  providers,
+  send,
   hives,
   audit,
   pickedFolders,
@@ -48,7 +55,16 @@ export function registerIpc({
   const findHive = (id: unknown) => hives.snapshot.hives.find((hive) => hive.id === id);
 
   handle(IPC.detectAgents, () => detectRuntimes());
-  handle(IPC.magpieStatus, () => getMagpieStatus());
+  handle(IPC.listProviders, () => providers.list);
+  handle(IPC.saveProvider, (draft) => providers.save(draft));
+  handle(IPC.removeProvider, (id) => providers.remove(id));
+  handle(IPC.fetchModels, async (draft): Promise<ModelsResult> => {
+    try {
+      return { ok: true, models: await fetchModels(providers.connectDraft(draft), send) };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
+  });
   handle(IPC.getSettings, () => settings.value);
   handle(IPC.updateSettings, async (patch) => {
     const saved = await settings.update(patch);

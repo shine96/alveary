@@ -1,10 +1,12 @@
 import { RUNTIMES } from '@shared/agents';
 import type { Bee, BeeProfile, Hive } from '@shared/hive';
+import type { Provider } from '@shared/providers';
 import { SOUL_MAX } from '@shared/soul';
 import { useState } from 'react';
 import { BEE_ICONS, BeeGlyph } from '../../components/BeeGlyph';
 import { Field } from '../../components/Field';
 import { Modal } from '../../components/Modal';
+import { ModelSelect } from '../../components/ModelSelect';
 import type { Dispatch } from '../../useHives';
 import { TEMPLATES } from './templates';
 
@@ -20,11 +22,12 @@ interface BeeEditorProps {
   hive: Hive;
   /** 省略时是添加新 Bot。 */
   bee?: Bee;
+  providers: Provider[];
   dispatch: Dispatch;
   onClose(): void;
 }
 
-export function BeeEditor({ hive, bee, dispatch, onClose }: BeeEditorProps) {
+export function BeeEditor({ hive, bee, providers, dispatch, onClose }: BeeEditorProps) {
   const [profile, setProfile] = useState<BeeProfile>(() => {
     if (!bee) return BLANK;
     const { name, instructions, icon, runtimeId, model } = bee;
@@ -120,15 +123,12 @@ export function BeeEditor({ hive, bee, dispatch, onClose }: BeeEditorProps) {
             ))}
           </select>
         </Field>
-        <Field
-          label="模型（可不填）"
-          hint="不填就用代理的默认模型。填 magpie 的模型 ID（带斜杠）会经由 magpie 请求。"
-        >
-          <input
-            className="mono"
-            maxLength={200}
+        <Field label="模型" hint="更多模型在“设置 → 模型”里添加。">
+          <ModelSelect
             value={profile.model}
-            onChange={(event) => change({ model: event.target.value })}
+            defaultLabel="代理的默认模型"
+            providers={providers}
+            onChange={(model) => change({ model })}
           />
         </Field>
       </details>

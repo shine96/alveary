@@ -1,4 +1,4 @@
-import type { MagpieStatus } from '@shared/magpie';
+import type { Provider } from '@shared/providers';
 import {
   EFFORTS,
   type Effort,
@@ -8,6 +8,7 @@ import {
   type Skill,
 } from '@shared/session';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { ModelSelect } from '../../components/ModelSelect';
 import { matches } from '../search/match';
 import { toImageInput } from './images';
 
@@ -18,14 +19,6 @@ const EFFORT_LABEL: Record<Effort, string> = {
   xhigh: '很高',
   max: '最高',
 };
-
-/** Claude Code 认识的别名，总是指向该系列的最新模型。 */
-const CLAUDE_MODELS = [
-  { id: 'fable', name: 'Claude Fable' },
-  { id: 'opus', name: 'Claude Opus' },
-  { id: 'sonnet', name: 'Claude Sonnet' },
-  { id: 'haiku', name: 'Claude Haiku' },
-];
 
 interface Draft {
   text: string;
@@ -44,7 +37,7 @@ interface ComposerProps {
   /** 没有单独选择模型时用什么。 */
   defaultModel: string;
   running: boolean;
-  magpie: MagpieStatus | null;
+  providers: Provider[];
 }
 
 export function Composer({
@@ -53,7 +46,7 @@ export function Composer({
   placeholder,
   defaultModel,
   running,
-  magpie,
+  providers,
 }: ComposerProps) {
   const [draft, setDraft] = useState(drafts.get(threadId) ?? EMPTY);
   const [images, setImages] = useState<(ImageInput & { key: string })[]>([]);
@@ -169,11 +162,6 @@ export function Composer({
       void send();
     }
   }
-
-  const online = magpie?.state === 'online' ? magpie : null;
-  const known = [...CLAUDE_MODELS, ...(online ? [...online.groups, ...online.models] : [])].some(
-    (model) => model.id === draft.model,
-  );
 
   return (
     <div className="composer-area">
@@ -301,36 +289,14 @@ export function Composer({
           >
             Skill
           </button>
-          <select
-            aria-label="模型"
+          <ModelSelect
+            label="模型"
             className="chip"
             value={draft.model}
-            onChange={(event) => change({ model: event.target.value })}
-          >
-            <option value="">{defaultModel}</option>
-            <optgroup label="Claude">
-              {CLAUDE_MODELS.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.name}
-                </option>
-              ))}
-            </optgroup>
-            {online && online.groups.length > 0 && (
-              <optgroup label="magpie 路由组">
-                {online.groups.map((model) => (
-                  <option key={model.id}>{model.id}</option>
-                ))}
-              </optgroup>
-            )}
-            {online && online.models.length > 0 && (
-              <optgroup label="magpie">
-                {online.models.map((model) => (
-                  <option key={model.id}>{model.id}</option>
-                ))}
-              </optgroup>
-            )}
-            {draft.model && !known && <option>{draft.model}</option>}
-          </select>
+            defaultLabel={defaultModel}
+            providers={providers}
+            onChange={(model) => change({ model })}
+          />
           <select
             aria-label="思考程度"
             className="chip"

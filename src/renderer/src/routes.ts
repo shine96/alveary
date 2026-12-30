@@ -8,7 +8,7 @@ export const PROJECT_VIEWS = [
   { id: 'propolis', en: 'Propolis', zh: '治理' },
 ] as const;
 
-/** 设置页里的分组。都在同一页上，打开其中一项会滚动到那一组。 */
+/** 设置弹窗左侧的分组。 */
 export const SETTINGS_VIEWS = [
   { id: 'appearance', en: 'Appearance', zh: '外观' },
   { id: 'models', en: 'Models', zh: '模型' },

@@ -18,6 +18,6 @@ export const promptInput = z.object({
       }),
     )
     .max(MAX_IMAGES),
-  model: z.string().trim().min(1).max(200).optional(),
+  model: z.string().trim().min(1).max(260).optional(),
   effort: z.enum(EFFORTS).optional(),
 });

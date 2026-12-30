@@ -31,7 +31,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 ## 目录
 
-- `src/main/`：主进程。`hives/` 放蜂巢数据和审计，`sessions/` 放会话和权限判断，`agents/` 放代理驱动，`magpie/` 放网关客户端，`updates/` 放自动更新。
+- `src/main/`：主进程。`hives/` 放蜂巢数据和审计，`sessions/` 放会话和权限判断，`agents/` 放代理驱动，`providers/` 放模型供应商和本地转发，`updates/` 放自动更新。
 - `src/preload/`：把 `window.alveary` 暴露给界面，不写业务逻辑。
 - `src/renderer/src/`：React 界面，按 `features/<功能>/` 组织。
 - `src/shared/`：两侧共用的类型和纯函数，不能引用 Electron、Node 或 DOM。
@@ -75,12 +75,14 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 启动子进程用参数数组，不拼接 shell 字符串。
 - 从访达启动时拿不到 shell 的 PATH，找命令要用 `searchPath()`。
 
-## magpie
+## 模型供应商
 
-- [magpie](https://github.com/yetone/magpie) 是可选的本地模型网关，默认地址 `http://127.0.0.1:3425`。它没运行时，应用的其他功能必须照常可用。
-- 模型 ID 是 `provider/model`，路由组是 `group/<id>`。
-- 只从主进程请求，并且用 `node:http`。magpie 的管理接口会拒绝带浏览器特征头的请求。
-- Alveary 只读取模型、路由组和额度。添加厂商和密钥在 magpie 里完成。
+- 厂商列表在 `src/shared/providers.ts`，地址以厂商官方文档为准，不要凭记忆写。[magpie](https://github.com/yetone/magpie) 只是自定义供应商的一种，没有它时其他功能照常可用。
+- 模型引用写成 `供应商 id:模型 ID`。不带供应商的是 Claude Code 自己的登录账号；旧数据里的 `厂商/模型` 归 magpie，由 `parseModelRef` 兼容。
+- 密钥用 `safeStorage` 加密后存在应用数据目录的 `providers.json`，只能写入，不能通过 IPC 读回。改了接口地址要重新填密钥。
+- 代理不直接连厂商。`src/main/providers/gateway.ts` 在本机转发，代理只拿到一次性令牌，这样 Bot 的命令读不到真实密钥。不要把密钥放进代理的环境变量。
+- 接口格式有三种：`anthropic` 原样转发，`chat` 和 `responses` 由 `convert.ts` 转换。OpenAI 的新模型只有 `responses` 支持边思考边用工具。Gemini 要求带回 `thought_signature`。
+- 本机地址用 `node:http` 请求，因为 magpie 会拒绝带浏览器特征头的请求；外网用 Electron 的 `net.fetch`，它走系统代理。
 
 ## 安全底线
 
@@ -88,12 +90,12 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - IPC 的输入一律当作不可信数据，在主进程校验后再用。不要暴露通用的“执行命令”或“读任意文件”接口。
 - 花钱、改对外价格、对外发送内容，必须由用户批准，不能提供“直接做”选项。Bot 不能读取密码和钥匙串。
 - 单个 Bot 的权限只能比蜂巢规则更严。
-- 密钥不写进设置文件、日志或仓库。
+- 密钥不写进设置文件、日志或仓库，也不能出现在报错里。
 
 ## 界面
 
-- 没有底部状态栏，版本号和 magpie 状态只放在设置里。Windows 的窗口按钮画在顶栏里，颜色在 `src/main/window.ts`，要和 `tokens.css` 一致。
-- 左侧只有“项目”和“Bot”两块，底部是设置。设置是一页分组列表（`SettingsGroup`），不用标签页。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。
+- 没有底部状态栏，版本号只放在设置里。Windows 的窗口按钮画在顶栏里，颜色在 `src/main/window.ts`，要和 `tokens.css` 一致。
+- 左侧只有“项目”和“Bot”两块，底部是设置。设置是弹窗，左侧选分组，右侧单独滚动，内容用 `SettingsGroup`。弹窗里不再叠弹窗，编辑供应商直接换掉右侧内容。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。
 - 三套主题：`paper` 暖白纸感（默认）、`cool` 冷灰、`dark` 深色。色值只写在 `src/renderer/src/styles/tokens.css`，新界面要在三套主题下都看过。
 - 颜色有固定含义：蜂蜜金是执行中，陶土色（冷灰主题里是蓝色）是等用户处理，蜡色是空闲。不要只靠颜色表达状态，必须配文字。
 - 品牌色：Honey `#D99A2B`、Honey Deep `#B9771A`、Honey Soft `#F3DDB0`、Wax `#EFE4CF`、Ink `#2B2118`、Paper `#F7F1E6`。

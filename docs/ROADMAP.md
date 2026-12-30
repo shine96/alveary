@@ -27,9 +27,9 @@
 
 - [x] 会话页：对话、确认操作、停下
 - [x] 执行时遵守 Propolis 规则，并把 Bot 的操作写进审计
-- [x] Claude Code（Claude Agent SDK），可以经由 magpie 请求模型
-- [ ] 用真实账号和真实 magpie 联调 Claude Code（目前只用模拟模型测过）
-- [ ] 在应用里安全保存 API 密钥（从访达启动时读不到环境变量）
+- [x] Claude Code（Claude Agent SDK），可以使用各厂商的模型
+- [ ] 用各厂商的真实账号联调（目前只用模拟厂商测过）
+- [x] 在应用里加密保存 API 密钥
 - [x] 编排模式和蜂巢模式：多个 Bot 一起执行一件事
 - [x] 输入框支持 skill、模型、思考程度和图片
 - [ ] 蜂巢模式里由 Bot 发起决策和投票
@@ -37,7 +37,7 @@
 - [ ] Codex（`codex app-server`）
 - [ ] Pi（`pi --mode rpc`）
 - [ ] ACP，以及用自定义命令接入外置 Bot
-- [x] 在输入框里选择 magpie 的模型和路由组
+- [x] 内建各大模型厂商，magpie 等作为自定义供应商
 - [ ] 显示 magpie 的额度
 - [ ] Bot 自己把结论写进 Comb
 - [ ] Bot 使用本机浏览器和桌面应用

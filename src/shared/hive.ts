@@ -35,7 +35,7 @@ const beeProfile = {
   icon: beeIcon,
   runtimeId,
   /** 空字符串表示用代理自己的默认模型。 */
-  model: paragraph(200),
+  model: paragraph(260),
 };
 
 /** 蜂巢里的一个工作角色。它由某个代理驱动，但不等于那个代理。 */

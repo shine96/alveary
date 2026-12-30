@@ -3,7 +3,6 @@ import { decisionStatus, isAsking } from '@shared/quorum';
 import type { UpdateState } from '@shared/update';
 import { statusLabel } from '../features/hive/status';
 import type { Navigate, ViewId } from '../routes';
-import { isSettingsView } from '../routes';
 import { BeeGlyph } from './BeeGlyph';
 
 interface SidebarProps {
@@ -41,7 +40,6 @@ export function Sidebar({
   onCreateHive,
   onAddBee,
 }: SidebarProps) {
-  const inSettings = isSettingsView(view);
   return (
     <aside className="sidebar">
       <nav className="sidebar-block" aria-label="项目">
@@ -60,7 +58,7 @@ export function Sidebar({
               key={candidate.id}
               type="button"
               className={open ? 'nav-item nav-open' : 'nav-item'}
-              aria-current={open && view !== 'bee' && !inSettings ? 'page' : undefined}
+              aria-current={open && view !== 'bee' ? 'page' : undefined}
               onClick={() => onOpenHive(candidate.id)}
             >
               <span className={state.className} role="img" aria-label={state.label} />
@@ -119,7 +117,7 @@ export function Sidebar({
         <button
           type="button"
           className="nav-item"
-          aria-current={inSettings ? 'page' : undefined}
+          aria-haspopup="dialog"
           onClick={() => onNavigate('appearance')}
         >
           <span className="nav-name">设置</span>

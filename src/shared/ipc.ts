@@ -2,14 +2,17 @@ import type { DetectedRuntime } from './agents';
 import type { AuditEntry } from './audit';
 import type { ComputerPermissions, PrivacyPane } from './computer';
 import type { Hive, HiveAction } from './hive';
-import type { MagpieStatus } from './magpie';
+import type { ModelsResult, Provider, ProviderDraft, SaveProviderResult } from './providers';
 import type { PromptInput, Session, Skill } from './session';
 import type { Settings } from './settings';
 import type { UpdateState } from './update';
 
 export const IPC = {
   detectAgents: 'agents:detect',
-  magpieStatus: 'magpie:status',
+  listProviders: 'providers:list',
+  saveProvider: 'providers:save',
+  removeProvider: 'providers:remove',
+  fetchModels: 'providers:fetch-models',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
   loadHives: 'hives:load',
@@ -53,7 +56,12 @@ export type DispatchResult =
 export interface AlvearyApi {
   platform: string;
   detectAgents(): Promise<DetectedRuntime[]>;
-  magpieStatus(): Promise<MagpieStatus>;
+  /** 不含密钥。密钥只能写入，不能读回来。 */
+  listProviders(): Promise<Provider[]>;
+  saveProvider(draft: ProviderDraft): Promise<SaveProviderResult>;
+  removeProvider(id: string): Promise<SaveProviderResult>;
+  /** 用还没保存的内容连接一次，读取能用的模型。 */
+  fetchModels(draft: ProviderDraft): Promise<ModelsResult>;
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
   loadHives(): Promise<HivesSnapshot>;
