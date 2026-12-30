@@ -13,6 +13,7 @@ export const SETTINGS_VIEWS = [
   { id: 'models', en: 'Models', zh: '模型' },
   { id: 'computer', en: 'Computer', zh: '本机' },
   { id: 'appearance', en: 'Appearance', zh: '外观' },
+  { id: 'updates', en: 'Updates', zh: '更新' },
 ] as const;
 
 export type HiveViewId = (typeof HIVE_VIEWS)[number]['id'];

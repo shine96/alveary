@@ -5,6 +5,7 @@ import type { Hive, HiveAction } from './hive';
 import type { MagpieStatus } from './magpie';
 import type { Session } from './session';
 import type { Settings } from './settings';
+import type { UpdateState } from './update';
 
 export const IPC = {
   detectAgents: 'agents:detect',
@@ -21,6 +22,10 @@ export const IPC = {
   sendPrompt: 'sessions:send',
   answerApproval: 'sessions:answer',
   stopSession: 'sessions:stop',
+  getUpdate: 'update:get',
+  checkUpdate: 'update:check',
+  installUpdate: 'update:install',
+  openReleases: 'update:open-releases',
   computerPermissions: 'computer:permissions',
   openPrivacyPane: 'computer:open-privacy-pane',
 } as const;
@@ -29,6 +34,7 @@ export const IPC = {
 export const IPC_EVENT = {
   hivesChanged: 'hives:changed',
   sessionChanged: 'sessions:changed',
+  updateChanged: 'update:changed',
 } as const;
 
 export interface HivesSnapshot {
@@ -65,6 +71,13 @@ export interface AlvearyApi {
   /** 返回取消订阅的函数。 */
   onHivesChanged(listener: (hives: Hive[]) => void): () => void;
   onSessionChanged(listener: (session: Session) => void): () => void;
+  getUpdate(): Promise<UpdateState>;
+  /** 有新版本时会接着下载，进度通过 `onUpdateChanged` 推送。 */
+  checkUpdate(): Promise<void>;
+  /** 安装已经下载好的版本，并重新打开应用。 */
+  installUpdate(): Promise<void>;
+  openReleases(): Promise<void>;
+  onUpdateChanged(listener: (state: UpdateState) => void): () => void;
   computerPermissions(): Promise<ComputerPermissions>;
   openPrivacyPane(pane: PrivacyPane): Promise<void>;
 }

@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { IPC } from '@shared/ipc';
-import { BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, shell } from 'electron';
 import { detectRuntimes } from './agents/detect';
 import { getPermissions, openPrivacyPane } from './computer';
 import { type AuditLog, toCsv } from './hives/audit-log';
@@ -8,6 +8,7 @@ import type { HiveStore } from './hives/store';
 import { getMagpieStatus } from './magpie/client';
 import type { SessionManager } from './sessions/manager';
 import type { SettingsStore } from './settings-store';
+import type { Updater } from './updates/updater';
 
 /** 只接受我们自己窗口的主框架发来的调用。 */
 function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
@@ -31,9 +32,17 @@ interface Services {
   audit: AuditLog;
   pickedFolders: Set<string>;
   sessions: SessionManager;
+  updater: Updater | null;
 }
 
-export function registerIpc({ settings, hives, audit, pickedFolders, sessions }: Services): void {
+export function registerIpc({
+  settings,
+  hives,
+  audit,
+  pickedFolders,
+  sessions,
+  updater,
+}: Services): void {
   const findHive = (id: unknown) => hives.snapshot.hives.find((hive) => hive.id === id);
 
   handle(IPC.detectAgents, () => detectRuntimes());
@@ -87,6 +96,13 @@ export function registerIpc({ settings, hives, audit, pickedFolders, sessions }:
     await writeFile(filePath, toCsv(await audit.list(hive.id)));
     return true;
   });
+
+  handle(IPC.getUpdate, () => updater?.state ?? { status: 'unsupported' });
+  handle(IPC.checkUpdate, () => updater?.check());
+  handle(IPC.installUpdate, () => {
+    if (updater?.install(true)) app.quit();
+  });
+  handle(IPC.openReleases, () => shell.openExternal(__RELEASES_URL__));
 
   handle(IPC.computerPermissions, () => getPermissions());
   handle(IPC.openPrivacyPane, (pane) => openPrivacyPane(pane));

@@ -26,6 +26,11 @@ const api: AlvearyApi = {
   stopSession: (beeId) => ipcRenderer.invoke(IPC.stopSession, beeId),
   onHivesChanged: (listener) => subscribe(IPC_EVENT.hivesChanged, listener),
   onSessionChanged: (listener) => subscribe(IPC_EVENT.sessionChanged, listener),
+  getUpdate: () => ipcRenderer.invoke(IPC.getUpdate),
+  checkUpdate: () => ipcRenderer.invoke(IPC.checkUpdate),
+  installUpdate: () => ipcRenderer.invoke(IPC.installUpdate),
+  openReleases: () => ipcRenderer.invoke(IPC.openReleases),
+  onUpdateChanged: (listener) => subscribe(IPC_EVENT.updateChanged, listener),
   computerPermissions: () => ipcRenderer.invoke(IPC.computerPermissions),
   openPrivacyPane: (pane) => ipcRenderer.invoke(IPC.openPrivacyPane, pane),
 };

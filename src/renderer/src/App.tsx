@@ -16,19 +16,23 @@ import { QuorumView } from './features/quorum/QuorumView';
 import { SearchPalette } from './features/search/SearchPalette';
 import { SessionsView } from './features/sessions/SessionsView';
 import { AppearanceView } from './features/settings/AppearanceView';
+import { UpdatesView } from './features/settings/UpdatesView';
 import { WaggleView } from './features/waggle/WaggleView';
 import type { Navigate, ViewId } from './routes';
 import { NoticeContext, useHives } from './useHives';
 import { useMagpie } from './useMagpie';
+import { useUpdate } from './useUpdate';
 
 export function App({ initialSettings }: { initialSettings: Settings }) {
   const [place, setPlace] = useState<{ view: ViewId; itemId?: string }>({ view: 'overview' });
   const [theme, setTheme] = useState(initialSettings.theme);
+  const [autoUpdate, setAutoUpdate] = useState(initialSettings.autoUpdate);
   const [activeId, setActiveId] = useState(initialSettings.activeHiveId);
   const [creating, setCreating] = useState(false);
   const [searching, setSearching] = useState(false);
   const { hives, dispatch, notice, dismissNotice } = useHives();
   const magpie = useMagpie();
+  const update = useUpdate();
 
   const hive = hives?.find((candidate) => candidate.id === activeId) ?? hives?.[0];
   const navigate: Navigate = (view, itemId) => setPlace({ view, ...(itemId ? { itemId } : {}) });
@@ -57,6 +61,10 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     setTheme(saved.theme);
   }
 
+  async function changeAutoUpdate(next: boolean) {
+    setAutoUpdate((await window.alveary.updateSettings({ autoUpdate: next })).autoUpdate);
+  }
+
   async function openSample() {
     const hiveId = await dispatch({ type: 'hive.createSample' });
     if (hiveId) openHive(hiveId);
@@ -72,6 +80,15 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         return <ComputerView hives={hives ?? []} />;
       case 'appearance':
         return <AppearanceView theme={theme} onChange={changeTheme} />;
+      case 'updates':
+        return (
+          <UpdatesView
+            update={update}
+            hives={hives ?? []}
+            automatic={autoUpdate}
+            onAutomaticChange={changeAutoUpdate}
+          />
+        );
     }
     if (!hives) return <main className="page" aria-busy="true" />;
     if (!hive) return <NoHive onCreate={() => setCreating(true)} onOpenSample={openSample} />;
@@ -125,7 +142,12 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           />
           {renderView()}
         </div>
-        <Statusbar magpie={magpie.status} onOpenModels={() => navigate('models')} />
+        <Statusbar
+          magpie={magpie.status}
+          update={update}
+          onOpenModels={() => navigate('models')}
+          onOpenUpdates={() => navigate('updates')}
+        />
         {creating && (
           <CreateHive dispatch={dispatch} onCreated={openHive} onClose={() => setCreating(false)} />
         )}

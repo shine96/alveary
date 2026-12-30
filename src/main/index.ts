@@ -7,6 +7,7 @@ import { HiveStore } from './hives/store';
 import { registerIpc } from './ipc';
 import { SessionManager } from './sessions/manager';
 import { SettingsStore } from './settings-store';
+import { startUpdates } from './updates';
 import { createWindow } from './window';
 
 if (!app.requestSingleInstanceLock()) {
@@ -49,7 +50,11 @@ if (!app.requestSingleInstanceLock()) {
       },
     );
     app.on('will-quit', () => sessions.stopAll());
-    registerIpc({ settings, hives, audit, pickedFolders, sessions });
+    const updater = startUpdates(
+      () => settings.value.autoUpdate,
+      (state) => broadcast(IPC_EVENT.updateChanged, state),
+    );
+    registerIpc({ settings, hives, audit, pickedFolders, sessions, updater });
     createWindow(settings.value.theme);
 
     app.on('activate', () => {

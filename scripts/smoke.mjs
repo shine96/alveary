@@ -5,6 +5,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { evaluate } from './evaluate.mjs';
 
 const windows = process.platform === 'win32';
 const root = readdirSync('dist').find((name) => /^(mac|win)/.test(name) && !name.includes('.'));
@@ -46,33 +47,10 @@ child.on('error', (error) => {
   throw error;
 });
 
-async function readUi() {
-  const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-  const page = pages.find((candidate) => candidate.type === 'page');
-  if (!page) return '';
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.onopen = resolve;
-    socket.onerror = reject;
-  });
-  const text = await new Promise((resolve) => {
-    socket.onmessage = (event) => resolve(JSON.parse(event.data).result?.result?.value ?? '');
-    socket.send(
-      JSON.stringify({
-        id: 1,
-        method: 'Runtime.evaluate',
-        params: { expression: 'document.body.innerText' },
-      }),
-    );
-  });
-  socket.close();
-  return text;
-}
-
 let text = '';
 for (let attempt = 0; attempt < 80 && !text.includes('还没有蜂巢'); attempt += 1) {
   await new Promise((resolve) => setTimeout(resolve, 500));
-  text = await readUi().catch(() => '');
+  text = await evaluate(PORT, 'document.body.innerText').catch(() => '');
 }
 child.kill();
 if (!text.includes('还没有蜂巢')) throw new Error(`界面没有显示出来：${text.slice(0, 300)}`);

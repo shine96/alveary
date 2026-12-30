@@ -1,4 +1,5 @@
 import type { MagpieStatus } from '@shared/magpie';
+import type { UpdateState } from '@shared/update';
 
 function describe(status: MagpieStatus | null): string {
   switch (status?.state) {
@@ -15,13 +16,18 @@ function describe(status: MagpieStatus | null): string {
 
 interface StatusbarProps {
   magpie: MagpieStatus | null;
+  update: UpdateState;
   onOpenModels(): void;
+  onOpenUpdates(): void;
 }
 
-export function Statusbar({ magpie, onOpenModels }: StatusbarProps) {
+export function Statusbar({ magpie, update, onOpenModels, onOpenUpdates }: StatusbarProps) {
   return (
     <footer className="statusbar">
-      <span>Alveary {__RELEASE_VERSION__}</span>
+      <button type="button" onClick={onOpenUpdates}>
+        Alveary {__RELEASE_VERSION__}
+        {update.status === 'ready' && `，${update.version} 可以更新`}
+      </button>
       <button type="button" onClick={onOpenModels}>
         {describe(magpie)}
       </button>

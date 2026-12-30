@@ -750,6 +750,9 @@ progress::-webkit-progress-value {
   border: 1px solid var(--line);
   border-radius: 11px;
 }
+.rule input {
+  accent-color: var(--deep);
+}
 .rule {
   display: flex;
   align-items: center;

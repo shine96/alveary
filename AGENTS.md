@@ -31,7 +31,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 ## 目录
 
-- `src/main/`：主进程。`hives/` 放蜂巢数据和审计，`sessions/` 放会话和权限判断，`agents/` 放代理驱动，`magpie/` 放网关客户端。
+- `src/main/`：主进程。`hives/` 放蜂巢数据和审计，`sessions/` 放会话和权限判断，`agents/` 放代理驱动，`magpie/` 放网关客户端，`updates/` 放自动更新。
 - `src/preload/`：把 `window.alveary` 暴露给界面，不写业务逻辑。
 - `src/renderer/src/`：React 界面，按 `features/<功能>/` 组织。
 - `src/shared/`：两侧共用的类型和纯函数，不能引用 Electron、Node 或 DOM。
@@ -96,6 +96,8 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - `version` 是安装包工具需要的 semver 写法，由脚本换算，不要手改。
 - 发布步骤：`npm run version:next`（或 `npm run version:next -- 1.2.0` 指定版本），提交，打标签 `v<releaseVersion>`，推送标签。GitHub Actions 会构建三个安装包并创建 Release。
 - 已经发布的版本号不能重复使用。
+- 应用靠 Release 里的 `SHA256SUMS.txt` 发现新版本，并按 `Alveary-<版本>-<平台>-<架构>` 找安装包。改这些名字会让旧版本再也收不到更新。
+- 改过更新、签名或安装包配置后，运行 `npm run package` 和 `node scripts/update-test.mjs`，确认旧版本能升级上来。发布流程也会跑一遍。
 
 ## 代码
 

@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 
-const { releaseVersion } = JSON.parse(readFileSync('package.json', 'utf8'));
+const testVersion = process.env.ALVEARY_TEST_VERSION;
+const releaseVersion =
+  testVersion ?? JSON.parse(readFileSync('package.json', 'utf8')).releaseVersion;
 
 export default {
   appId: 'io.github.shine96.alveary',
   productName: 'Alveary',
-  directories: { output: 'dist', buildResources: 'build' },
+  directories: { output: testVersion ? 'dist-test' : 'dist', buildResources: 'build' },
   files: ['out/**', 'package.json'],
   // Claude Code 是可执行文件，不能从 asar 里启动。
   asarUnpack: ['node_modules/@anthropic-ai/claude-agent-sdk-*/**'],
