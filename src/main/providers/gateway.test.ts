@@ -80,7 +80,7 @@ describe('ModelGateway', () => {
     const route = await open();
     expect((await post(route, {}, 'guess')).status).toBe(401);
     const other = await fetch(`${route.gateway.url}/v1/files`, {
-      headers: { authorization: `Bearer ${route.gateway.token}` },
+      headers: { 'x-api-key': route.gateway.token },
     });
     expect(other.status).toBe(404);
     route.close();

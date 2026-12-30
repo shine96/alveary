@@ -1,4 +1,4 @@
-import type { DetectedRuntime, RuntimeTransport } from '@shared/agents';
+import { canRun, type DetectedRuntime, type RuntimeTransport } from '@shared/agents';
 import { useCallback, useEffect, useState } from 'react';
 import { SettingsGroup } from '../../components/SettingsGroup';
 
@@ -11,7 +11,7 @@ const TRANSPORT_LABEL: Record<RuntimeTransport, string> = {
 
 function onThisComputer(runtime: DetectedRuntime): string {
   if (runtime.transport === 'claude-agent-sdk') return '应用自带，不需要安装';
-  if (!runtime.installed) return `这台电脑上没找到 ${runtime.command} 命令`;
+  if (!runtime.installed) return `没有安装 ${runtime.command} 命令`;
   return `已安装 ${runtime.version ?? ''}，${runtime.path ?? ''}`;
 }
 
@@ -46,10 +46,13 @@ export function AgentsGroup() {
               <span className="muted small block ellipsis" title={runtime.path}>
                 {onThisComputer(runtime)}，通过 {TRANSPORT_LABEL[runtime.transport]} 接入
               </span>
+              {canRun(runtime) && !runtime.installed && runtime.install && (
+                <code className="small block">{runtime.install}</code>
+              )}
             </span>
           </span>
           <span className={runtime.ready ? 'tag tag-ok' : 'tag tag-quiet'}>
-            {runtime.ready ? '可以使用' : '还没接入'}
+            {runtime.ready ? '可以使用' : runtime.preview ? '试用，还没实测' : '还没接入'}
           </span>
         </div>
       ))}

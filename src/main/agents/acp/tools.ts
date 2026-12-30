@@ -1,0 +1,114 @@
+import type { ToolRequest } from '../driver';
+import { asObject, type Json } from './connection';
+
+/** 一次工具调用。ACP 分多次发来，后面的只带有变化的字段。 */
+export type ToolCall = Json & { toolCallId: string };
+
+export function mergeCall(previous: ToolCall | undefined, update: ToolCall): ToolCall {
+  const changed = Object.entries(update).filter(([, value]) => value != null);
+  return {
+    // 第一次的标题通常是工具名，后面会换成描述。
+    firstTitle: update.title,
+    ...previous,
+    ...Object.fromEntries(changed),
+    toolCallId: update.toolCallId,
+  };
+}
+
+/**
+ * 只改动代理自己的状态、不会来问的内置工具。不包括子代理和网页工具：
+ * 它们会执行别的操作，却不经过我们。
+ */
+const HARMLESS = new Set([
+  // Kimi Code
+  ...['TodoList', 'SetTodoList', 'Reading todo list', 'Updating todo list', 'Clearing todo list'],
+  ...['TaskList', 'TaskOutput', 'WaitFor', 'CronList', 'NotifyUser', 'Skill', 'select_tools'],
+  ...['CreateGoal', 'GetGoal', 'SetGoalBudget', 'UpdateGoal'],
+  // Qwen Code
+  ...['todo_write', 'skill', 'tool_search', 'task_list', 'task_create', 'task_update'],
+  ...['get_context_remaining', 'list_agents'],
+  // CodeBuddy Code 和 Qoder CLI
+  ...['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskGet', 'ToolSearch', 'BashOutput'],
+]);
+
+const PATH_KEYS = ['file_path', 'filePath', 'absolute_path', 'path', 'notebook_path', 'directory'];
+
+function commandOf(input: Json): string | undefined {
+  const { command } = input;
+  if (typeof command === 'string' && command) return command;
+  return Array.isArray(command) && command.length > 0 ? command.join(' ') : undefined;
+}
+
+function pathsOf(call: ToolCall, input: Json): string[] {
+  const located = Array.isArray(call.locations)
+    ? call.locations.map((location) => asObject(location).path)
+    : [];
+  const edited = Array.isArray(call.content) ? call.content.map((item) => asObject(item).path) : [];
+  const all = [...PATH_KEYS.map((key) => input[key]), ...located, ...edited];
+  return [...new Set(all.filter((path): path is string => typeof path === 'string' && !!path))];
+}
+
+/** 翻译成要按规则判断的操作。涉及几个文件就有几项，每一项都要允许才能执行。 */
+export function toRequests(call: ToolCall): ToolRequest[] {
+  const callId = call.toolCallId;
+  const input = asObject(call.rawInput);
+  const title = typeof call.title === 'string' ? call.title : '';
+  const command = commandOf(input);
+  // 分类是代理自己写的，带着命令的一律按命令算。
+  if (command || call.kind === 'execute') {
+    const text = command ?? title;
+    return [{ callId, kind: 'command', summary: text || '运行命令', command: text }];
+  }
+  const paths = pathsOf(call, input);
+  const files = (kind: ToolRequest['kind'], verb: string): ToolRequest[] =>
+    paths.length > 0
+      ? paths.map((path) => ({ callId, kind, summary: `${verb} ${path}`, path }))
+      : [{ callId, kind: kind === 'read' ? 'read' : 'other', summary: `${verb}：${title}` }];
+  switch (call.kind) {
+    case 'read':
+      return files('read', '读取');
+    case 'search':
+      return files('read', '搜索');
+    case 'edit':
+      // 带完整内容的是整个覆盖，按写入判断。
+      return typeof input.content === 'string' ? files('write', '写入') : files('edit', '修改');
+    case 'delete':
+      return files('write', '删除');
+    case 'move':
+      return files('write', '移动');
+    case 'fetch':
+      return [
+        {
+          callId,
+          kind: 'network',
+          summary: `访问 ${typeof input.url === 'string' ? input.url : title}`,
+        },
+      ];
+    case 'think':
+      return [{ callId, kind: 'internal', summary: title || '思考' }];
+    default:
+      if (paths.length === 0 && HARMLESS.has(String(call.name ?? call.firstTitle ?? title))) {
+        return [{ callId, kind: 'internal', summary: title }];
+      }
+      return [{ callId, kind: 'other', summary: `使用工具 ${title || '（没有名称）'}` }];
+  }
+}
+
+/**
+ * 是不是我们自己提供的协作工具。服务器名字是随机的，别的 MCP 服务器冒充不了。
+ * 只认工具名开头的位置：标题的其余部分可能是模型写的。
+ */
+export function isTeamCall(call: ToolCall, server: string, tools: string[]): boolean {
+  if (call.kind === 'execute' || commandOf(asObject(call.rawInput))) return false;
+  return [call.name, call.title].some(
+    (text) =>
+      typeof text === 'string' &&
+      tools.some(
+        (tool) =>
+          text === `mcp__${server}__${tool}` ||
+          text.startsWith(`mcp__${server}__${tool} `) ||
+          text === `${tool} (${server} MCP Server)` ||
+          text.startsWith(`${tool} (${server} MCP Server): `),
+      ),
+  );
+}

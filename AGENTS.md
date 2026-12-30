@@ -71,7 +71,10 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 代理用任何工具前都要先调用 `check`，结果是 `ask` 时再调用 `ask` 等用户决定，只读操作也不例外。判断逻辑只写在 `src/main/sessions/policy.ts`。
 - 命令文本的识别只能让结果更严，不能用来放行。
 - 不加载用户或项目里的代理设置（Claude Code 用 `settingSources: []`），其中的放行规则和 hooks 会绕过蜂巢规则。
-- 驱动写好并真实运行过之后，才把 `RUNTIMES` 里的 `ready` 改成 `true`。
+- 驱动写好并真实运行过之后，才把 `RUNTIMES` 里的 `ready` 改成 `true`。只用模拟代理测过的设 `preview: true`，界面显示“试用”。
+- ACP 驱动在 `src/main/agents/acp/`，各代理的启动参数在 `launch.ts`。测试用的模拟代理是 `fake-agent.fixture.mjs`。
+- ACP 代理用自己的账号登录，会读到自己的设置，所以有三层限制，都不能去掉：强制 `default` 模式，切不过去就不执行；文件和终端操作由我们代为执行，执行前重新判断；没有先问就做完的操作用 `report` 检查，规则不允许就停下。
+- 对 ACP 代理只选“允许一次”，不选长期放行。
 - 每种接入方式实现 `src/main/agents/driver.ts` 里的 `AgentDriver`，把各自的协议翻译成 `AgentEvent`。界面和治理层不能出现某个代理专有的字段。
 - 解析 stdio 用 `JsonlDecoder`，不要用 `node:readline`，它会在 U+2028 和 U+2029 处误断行。
 - 启动子进程用参数数组，不拼接 shell 字符串。
@@ -110,7 +113,8 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 - 版本号写在 `package.json` 的 `releaseVersion`，从 `0.0.0001` 开始。每次发布只把末尾加 1，除非维护者明确指定版本号。
 - `version` 是安装包工具需要的 semver 写法，由脚本换算，不要手改。
-- 发布步骤：`npm run version:next`（或 `npm run version:next -- 1.2.0` 指定版本），提交，打标签 `v<releaseVersion>`，推送标签。GitHub Actions 会构建三个安装包并创建 Release。
+- 发布步骤：`npm run version:next`（或 `npm run version:next -- 1.2.0` 指定版本），写更新日志，提交，打标签 `v<releaseVersion>`，推送标签。GitHub Actions 会构建三个安装包并创建 Release。
+- 每个版本都要在 `CHANGELOG.md` 写好说明，和代码一起提交。写给用户看：改了什么、对他有什么影响，不写内部实现。没写时 `npm run check` 和发布流程都会失败。这一节会成为 Release 的说明。
 - 已经发布的版本号不能重复使用。
 - 应用靠 Release 里的 `SHA256SUMS.txt` 发现新版本，并按 `Alveary-<版本>-<平台>-<架构>` 找安装包。改这些名字会让旧版本再也收不到更新。
 - 更新有两种。外壳没变时走热更新：只下载 `Alveary-<版本>-app-<外壳指纹>.bin`，里面是 `out/`。外壳变了才下载完整安装包。外壳指的是 Electron、Claude Agent SDK、图标、打包配置和 `src/main/bootstrap.ts`、`src/main/updates/code-store.ts`，指纹在 `electron.vite.config.ts` 里计算。

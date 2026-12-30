@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, readdirSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -8,6 +8,18 @@ import { type DetectedRuntime, RUNTIMES, type RuntimeDefinition } from '@shared/
 
 const run = promisify(execFile);
 const VERSION_TIMEOUT_MS = 5_000;
+
+/** nvm 每个 Node 版本各有一个目录，新的排在前面。 */
+function nvmFolders(home: string): string[] {
+  const root = join(home, '.nvm/versions/node');
+  try {
+    return readdirSync(root)
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))
+      .map((version) => join(root, version, 'bin'));
+  } catch {
+    return [];
+  }
+}
 
 /** 从访达启动的 macOS 应用拿不到 shell 里的 PATH，所以补上常见安装位置。 */
 export function searchPath(path = process.env.PATH ?? '', home = homedir()): string[] {
@@ -18,13 +30,19 @@ export function searchPath(path = process.env.PATH ?? '', home = homedir()): str
           join(home, '.local/bin'),
           join(home, '.bun/bin'),
           join(home, '.npm-global/bin'),
+          join(home, '.kimi-code/bin'),
+          join(home, '.volta/bin'),
+          ...nvmFolders(home),
           '/opt/homebrew/bin',
           '/usr/local/bin',
         ];
   return [...new Set([...path.split(delimiter).filter(Boolean), ...extra])];
 }
 
-async function findCommand(command: string, directories: string[]): Promise<string | undefined> {
+export async function findCommand(
+  command: string,
+  directories: string[],
+): Promise<string | undefined> {
   const names = process.platform === 'win32' ? [`${command}.exe`, `${command}.cmd`] : [command];
   for (const candidate of directories.flatMap((directory) =>
     names.map((name) => join(directory, name)),

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { IPC_EVENT } from '@shared/ipc';
 import { app, BrowserWindow, net, safeStorage, session } from 'electron';
+import { acpDriver } from './agents/acp/driver';
 import { claudeCodeDriver } from './agents/claude-code';
 import { showWindow, startBackground } from './background';
 import { AuditLog } from './hives/audit-log';
@@ -59,7 +60,7 @@ if (!app.requestSingleInstanceLock()) {
     const sessions = new SessionManager(
       hives,
       audit,
-      { 'claude-agent-sdk': claudeCodeDriver },
+      { 'claude-agent-sdk': claudeCodeDriver, acp: acpDriver(join(data, 'agents')) },
       gateway,
       {
         session: (changed) => broadcast(IPC_EVENT.sessionChanged, changed),

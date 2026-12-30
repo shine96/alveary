@@ -1,0 +1,123 @@
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { prepare, resolveShim } from './launch';
+import { isTeamCall, mergeCall, toRequests } from './tools';
+
+// npm 生成的启动文件，两种 Node 版本的写法。
+const shim = (target: string) => `@ECHO off\r
+IF EXIST "%dp0%\\node.exe" (\r
+  SET "_prog=%dp0%\\node.exe"\r
+)\r
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${target}" %*\r
+`;
+
+describe('launch', () => {
+  let directory: string;
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'alveary-launch-'));
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it('runs the script behind a Windows npm shim directly', async () => {
+    const path = join(directory, 'qwen.cmd');
+    const node = join(directory, process.platform === 'win32' ? 'node.exe' : 'node');
+    await writeFile(node, '');
+    await chmod(node, 0o755);
+    await writeFile(path, shim('node_modules\\@qwen-code\\qwen-code\\cli-entry.js'));
+    const script = join(directory, 'node_modules', '@qwen-code', 'qwen-code', 'cli-entry.js');
+    expect(await resolveShim(path, [])).toEqual({ file: node, args: [script] });
+    await writeFile(path, 'echo');
+    await expect(resolveShim(path, [])).rejects.toThrow('看不懂');
+    expect(await resolveShim('/bin/kimi', [])).toEqual({ file: '/bin/kimi', args: [] });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'always starts in the asking mode and passes only the temporary token',
+    async () => {
+      const bin = join(directory, 'bin');
+      await mkdir(bin);
+      for (const command of ['kimi', 'qwen', 'codebuddy', 'qodercli']) {
+        await writeFile(join(bin, command), '');
+        await chmod(join(bin, command), 0o755);
+      }
+      vi.stubEnv('PATH', bin);
+      const gateway = { url: 'http://127.0.0.1:1', token: 'temporary', official: false };
+      const start = (id: string, command: string, options = {}) =>
+        prepare({ id, name: id, command }, directory, options);
+      const qwen = await start('qwen', 'qwen', { model: 'm', gateway });
+      expect(qwen.args).toEqual(['--acp', '--approval-mode', 'default', '--auth-type=anthropic']);
+      expect(qwen.env).toMatchObject({ ANTHROPIC_API_KEY: 'temporary', ANTHROPIC_MODEL: 'm' });
+      const kimi = await start('kimi', 'kimi', { model: 'm', gateway });
+      expect(kimi.env).toMatchObject({ KIMI_MODEL_API_KEY: 'temporary', KIMI_MODEL_NAME: 'm' });
+      expect((await start('kimi', 'kimi')).env.KIMI_CODE_HOME).toBeUndefined();
+      for (const [id, command] of [
+        ['codebuddy', 'codebuddy'],
+        ['qoder', 'qodercli'],
+      ] as const) {
+        const { args } = await start(id, command);
+        expect(args.join(' ')).toContain('--permission-mode default');
+        const rules = await readFile(args.at(-1) ?? '', 'utf8');
+        expect(JSON.parse(rules).permissions.ask).toContain('Bash');
+      }
+      await expect(start('gone', 'gone')).rejects.toThrow('还没有接入');
+      await rm(join(bin, 'qwen'));
+      await expect(start('qwen', 'qwen')).rejects.toThrow('没找到');
+    },
+  );
+});
+
+describe('tool calls', () => {
+  const call = (extra: object) => toRequests({ toolCallId: 'c', title: 'T', ...extra });
+
+  it('judges anything with a command as a command', () => {
+    expect(call({ kind: 'read', rawInput: { command: 'cat x' } })).toMatchObject([
+      { kind: 'command', command: 'cat x' },
+    ]);
+    expect(call({ kind: 'execute', rawInput: { command: ['ls', '-l'] } })).toMatchObject([
+      { command: 'ls -l' },
+    ]);
+  });
+
+  it('checks every file a call touches', () => {
+    const locations = [{ path: '/a' }, { path: '/b' }];
+    expect(call({ kind: 'edit', locations }).map(({ kind, path }) => [kind, path])).toEqual([
+      ['edit', '/a'],
+      ['edit', '/b'],
+    ]);
+    expect(call({ kind: 'delete', locations })[0]).toMatchObject({ kind: 'write' });
+    expect(call({ kind: 'edit', rawInput: { file_path: '/a', content: 'x' } })).toMatchObject([
+      { kind: 'write', path: '/a' },
+    ]);
+  });
+
+  it('treats unknown kinds and edits without a path as unknown tools', () => {
+    expect(call({})[0]?.kind).toBe('other');
+    expect(call({ kind: 'edit' })[0]?.kind).toBe('other');
+    expect(call({ kind: 'switch_mode' })[0]?.kind).toBe('other');
+  });
+
+  it('lets known bookkeeping tools through, but not web tools or sub-agents', () => {
+    const started = mergeCall(undefined, { toolCallId: 'c', title: 'TodoList', kind: 'other' });
+    const running = mergeCall(started, { toolCallId: 'c', title: 'Doing it', kind: null });
+    expect(toRequests(running)[0]?.kind).toBe('internal');
+    expect(call({ title: 'Agent', kind: 'other' })[0]?.kind).toBe('other');
+    expect(call({ title: 'TodoList', kind: 'fetch' })[0]?.kind).toBe('network');
+    expect(call({ title: 'TodoList', rawInput: { path: '/a' } })[0]?.kind).toBe('other');
+  });
+
+  it('recognises team tools only by their exact name', () => {
+    const team = (extra: object) => isTeamCall({ toolCallId: 'c', ...extra }, 'srv', ['tell']);
+    expect(team({ title: 'mcp__srv__tell' })).toBe(true);
+    expect(team({ title: 'tell (srv MCP Server): {"to":"x"}' })).toBe(true);
+    expect(team({ title: 'mcp__other__tell' })).toBe(false);
+    expect(team({ title: 'mcp__srv__tellall' })).toBe(false);
+    expect(team({ title: 'run mcp__srv__tell' })).toBe(false);
+    expect(team({ title: 'mcp__srv__tell', kind: 'execute' })).toBe(false);
+    expect(team({ title: 'mcp__srv__tell', rawInput: { command: 'x' } })).toBe(false);
+  });
+});

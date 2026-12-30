@@ -36,7 +36,9 @@
 - [ ] 会话页查看文件改动，关闭应用后保留对话
 - [ ] Codex（`codex app-server`）
 - [ ] Pi（`pi --mode rpc`）
-- [ ] ACP，以及用自定义命令接入外置 Bot
+- [x] ACP：Kimi Code、Qwen Code、CodeBuddy Code、Qoder CLI（试用）
+- [ ] 用真实的国内代理联调（目前只用模拟代理测过）
+- [ ] 用自定义命令接入其他 ACP 代理
 - [x] 内建各大模型厂商，magpie 等作为自定义供应商
 - [ ] 显示 magpie 的额度
 - [ ] Bot 自己把结论写进 Comb

@@ -1,4 +1,4 @@
-import { RUNTIMES } from '@shared/agents';
+import { canRun, RUNTIMES } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
 import { describeModel, type Provider } from '@shared/providers';
 import type { Session } from '@shared/session';
@@ -22,9 +22,9 @@ function Intro({ hive, bee }: { hive: Hive; bee: Bee | undefined }) {
       <>
         <h2>交代给 {bee.name} 一件事</h2>
         <p className="muted">
-          {runtime?.ready
+          {canRun(runtime)
             ? '它会在项目文件夹里执行，其他 Bot 不参与。'
-            : `${runtime?.name} 还没有接入，请先编辑 Bot，换成 Claude Code。`}
+            : `${runtime?.name} 还没有接入，请先编辑 Bot，换成别的代理。`}
         </p>
       </>
     );

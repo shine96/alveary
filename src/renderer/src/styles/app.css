@@ -545,6 +545,7 @@ progress::-webkit-progress-value {
   gap: 12px;
 }
 .glyph {
+  flex-shrink: 0;
   display: grid;
   place-items: center;
   width: 28px;

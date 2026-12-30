@@ -39,6 +39,8 @@ export interface Gateway {
 }
 
 export interface TurnOptions {
+  /** `RUNTIMES` 里的 id。一种接入方式可能对应几个代理。 */
+  runtimeId: string;
   prompt: string;
   images: ImageInput[];
   tools: TeamTool[];
@@ -58,6 +60,11 @@ export interface TurnOptions {
   check(request: ToolRequest): Promise<Verdict>;
   /** `check` 返回 `ask` 时，等用户决定。 */
   ask(request: ToolRequest): Promise<boolean>;
+  /**
+   * 代理没有问就做完了一件事。规则本来就允许时返回 `true`，否则驱动必须立刻停下。
+   * 能在执行前拦住的，不要用它。
+   */
+  report(request: ToolRequest): Promise<boolean>;
 }
 
 export interface AgentDriver {

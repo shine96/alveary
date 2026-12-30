@@ -1,6 +1,6 @@
-import { RUNTIMES } from '@shared/agents';
+import { canRun, RUNTIMES } from '@shared/agents';
 import type { BeeProfile } from '@shared/hive';
-import type { Provider } from '@shared/providers';
+import { type Provider, parseModelRef } from '@shared/providers';
 import { SOUL_MAX } from '@shared/soul';
 import type { ReactNode } from 'react';
 import { BEE_ICONS, BeeGlyph } from '../../components/BeeGlyph';
@@ -19,6 +19,17 @@ interface BotFieldsProps {
 
 /** 新建 Bot 和 Bot 详情共用的表单。 */
 export function BotFields({ profile, providers, onChange, rows, children }: BotFieldsProps) {
+  const runtime = RUNTIMES.find((candidate) => candidate.id === profile.runtimeId);
+  const acp = runtime?.transport === 'acp';
+
+  /** 换代理时，新代理用不了的模型改回默认。 */
+  function changeRuntime(runtimeId: string) {
+    const next = RUNTIMES.find((candidate) => candidate.id === runtimeId);
+    const usable =
+      next?.transport !== 'acp' || (!next.ownModelsOnly && !!parseModelRef(profile.model));
+    onChange({ runtimeId, ...(usable ? {} : { model: '' }) });
+  }
+
   return (
     <>
       <fieldset className="field avatar-field">
@@ -58,23 +69,34 @@ export function BotFields({ profile, providers, onChange, rows, children }: BotF
       </Field>
       {children}
       <div className="field-row">
-        <Field label="模型" hint="更多模型在“设置 → 模型”里添加。">
+        <Field
+          label="模型"
+          hint={
+            runtime?.ownModelsOnly
+              ? `${runtime.name} 使用自己账号的默认模型。`
+              : '更多模型在“设置 → 模型”里添加。'
+          }
+        >
           <ModelSelect
             value={profile.model}
             defaultLabel="代理的默认模型"
-            providers={providers}
+            providers={runtime?.ownModelsOnly ? [] : providers}
+            claude={!acp}
             onChange={(model) => onChange({ model })}
           />
         </Field>
-        <Field label="代理">
-          <select
-            value={profile.runtimeId}
-            onChange={(event) => onChange({ runtimeId: event.target.value })}
-          >
+        <Field
+          label="代理"
+          hint={
+            runtime?.preview ? '试用：还没有用真实的代理测过，安装方法在“设置 → 代理”。' : undefined
+          }
+        >
+          <select value={profile.runtimeId} onChange={(event) => changeRuntime(event.target.value)}>
             {RUNTIMES.map((runtime) => (
               <option key={runtime.id} value={runtime.id}>
                 {runtime.name}
-                {!runtime.ready && '（还没接入）'}
+                {!canRun(runtime) && '（还没接入）'}
+                {runtime.preview && '（试用）'}
               </option>
             ))}
           </select>

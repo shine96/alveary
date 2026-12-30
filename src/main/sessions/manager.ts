@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { RUNTIMES, type RuntimeTransport } from '@shared/agents';
+import { canRun, RUNTIMES, type RuntimeTransport } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
+import { parseModelRef } from '@shared/providers';
 import { RULES } from '@shared/rules';
 import type { PromptInput, Session, SessionItem } from '@shared/session';
 import type { AgentDriver, TeamTool, ToolRequest } from '../agents/driver';
@@ -72,6 +73,17 @@ function instructionsFor(hive: Hive, bee: Bee, brief: string): string {
     .join('\n\n');
 }
 
+/** 不是每个代理都能用任意模型。能用时返回 `null`。 */
+function modelProblem(bee: Bee, model: string): string | null {
+  const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
+  if (!model || runtime?.transport !== 'acp') return null;
+  if (runtime.ownModelsOnly) {
+    return `${bee.name} 用的 ${runtime.name} 只能用自己账号的默认模型，请把模型改回默认`;
+  }
+  if (parseModelRef(model)) return null;
+  return `${bee.name} 用的 ${runtime.name} 不能用 Claude Code 账号的模型，请换一个模型`;
+}
+
 /** 项目和每个 Bot 各有一个对话。所有工具调用都在这里按项目规则判断并记入审计。 */
 export class SessionManager {
   #threads = new Map<string, Thread>();
@@ -117,7 +129,7 @@ export class SessionManager {
     const forTeam = input.threadId === hive.id;
     const bees = forTeam ? hive.bees : hive.bees.filter((bee) => bee.id === input.threadId);
     if (bees.length === 0) return forTeam ? '先给项目添加一个 Bot' : '找不到这个 Bot';
-    const problem = this.#problemWith(bees);
+    const problem = this.#problemWith(bees, input.model);
     if (problem) return problem;
 
     const key = threadKey(input);
@@ -188,15 +200,17 @@ export class SessionManager {
 
   #driverOf(bee: Bee): AgentDriver | undefined {
     const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
-    return runtime?.ready ? this.drivers[runtime.transport] : undefined;
+    return runtime && canRun(runtime) ? this.drivers[runtime.transport] : undefined;
   }
 
-  #problemWith(bees: Bee[]): string | null {
+  #problemWith(bees: Bee[], chosen: string | undefined): string | null {
     for (const bee of bees) {
       if (!this.#driverOf(bee)) {
         const name = RUNTIMES.find((runtime) => runtime.id === bee.runtimeId)?.name;
-        return `${bee.name} 用的 ${name ?? '代理'} 还没有接入，请先换成 Claude Code`;
+        return `${bee.name} 用的 ${name ?? '代理'} 还没有接入，请先换成别的代理`;
       }
+      const mismatch = modelProblem(bee, chosen ?? bee.model);
+      if (mismatch) return mismatch;
       const busy = [...this.#threads.values()].some((thread) => thread.run?.beeIds.has(bee.id));
       if (busy) return `${bee.name} 还在执行上一件事，等它完成或先停下`;
     }
@@ -264,12 +278,15 @@ export class SessionManager {
     };
     this.#setStatus(context, 'running', context.activity);
     const model = run.input.model ?? current.model;
-    const resume = thread.resume.get(bee.id);
+    // 换了代理后，原来的会话 id 就不能用了。
+    const resumeKey = `${current.runtimeId}/${bee.id}`;
+    const resume = thread.resume.get(resumeKey);
     let last = '';
     let route: OpenRoute | null = null;
     try {
       route = await this.gateway.open(model, run.input.effort);
       const events = driver.runTurn({
+        runtimeId: current.runtimeId,
         prompt,
         images: options.images,
         cwd: run.folder,
@@ -281,11 +298,12 @@ export class SessionManager {
         signal,
         check: (request) => this.#check(context, request),
         ask: (request) => this.#ask(context, request),
+        report: (request) => this.#report(context, request),
       });
       for await (const event of events) {
         switch (event.type) {
           case 'session':
-            thread.resume.set(bee.id, event.id);
+            thread.resume.set(resumeKey, event.id);
             break;
           case 'text':
             last = event.text;
@@ -337,6 +355,15 @@ export class SessionManager {
     );
     if (level === 'deny') this.#finishTool(thread, request.callId, 'denied');
     return level;
+  }
+
+  /** 代理没有问就做完的操作，如实记下来。 */
+  async #report({ thread, run, beeId }: TurnContext, request: ToolRequest): Promise<boolean> {
+    const hive = this.#hive(thread.hiveId);
+    const allowed = !!hive && judge(request, hive.rules, run.folder).level === 'allow';
+    const basis = allowed ? '规则允许' : '代理没有先问就执行了，已停下';
+    await this.#record(thread, beeId, request, basis);
+    return allowed;
   }
 
   async #ask(context: TurnContext, request: ToolRequest): Promise<boolean> {
@@ -396,7 +423,8 @@ export class SessionManager {
   }
 
   #finishTool(thread: Thread, callId: string, state: 'done' | 'failed' | 'denied'): void {
-    const item = thread.items.find((candidate) => candidate.id === callId);
+    // 每轮都是新的代理进程，编号可能和之前的重复，只看最近的一个。
+    const item = thread.items.findLast((candidate) => candidate.id === callId);
     // 已经标成“被拒绝”的，不再改成失败。
     if (item?.kind === 'tool' && item.state === 'running') item.state = state;
     this.#changed(thread);

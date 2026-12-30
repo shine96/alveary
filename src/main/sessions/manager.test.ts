@@ -162,6 +162,54 @@ describe('SessionManager', () => {
     expect(manager.list(hiveId)).toHaveLength(1);
   });
 
+  it('only lets acp agents use models they can reach', async () => {
+    const driver: AgentDriver = { transport: 'acp', async *runTurn() {} };
+    const quiet = { session: () => {}, hives: () => {} };
+    const manager = new SessionManager(store, audit, { acp: driver }, gateway, quiet);
+    const use = async (runtimeId: string, model: string) => {
+      const profile = { name: 'B', instructions: 'x', icon: 'cube' as const, runtimeId, model };
+      await store.dispatch({ type: 'bot.update', botId: beeId, profile });
+      return say(manager);
+    };
+    expect(await use('kimi', 'opus')).toContain('不能用 Claude Code 账号的模型');
+    expect(await use('qoder', 'deepseek:chat')).toContain('只能用自己账号的默认模型');
+  });
+
+  it('records what an agent did without asking, and does not carry sessions across agents', async () => {
+    const turns: TurnOptions[] = [];
+    const verdicts: boolean[] = [];
+    const driver: AgentDriver = {
+      transport: 'acp',
+      async *runTurn(options) {
+        turns.push(options);
+        yield { type: 'session', id: options.runtimeId };
+        verdicts.push(await options.report(run('make')));
+      },
+    };
+    const quiet = { session: () => {}, hives: () => {} };
+    const manager = new SessionManager(store, audit, { acp: driver }, gateway, quiet);
+    for (const runtimeId of ['kimi', 'qwen', 'kimi']) {
+      const profile = { name: 'B', instructions: 'x', icon: 'cube' as const, runtimeId, model: '' };
+      await store.dispatch({ type: 'bot.update', botId: beeId, profile });
+      expect(await say(manager)).toBeNull();
+      await finished(manager);
+    }
+    expect(turns.map((turn) => turn.resume)).toEqual([undefined, undefined, 'kimi']);
+    expect(verdicts).toEqual([false, false, false]);
+    expect((await audit.list(hiveId))[0]?.basis).toContain('没有先问');
+  });
+
+  it('finishes the latest tool when a call id is used again in a later turn', async () => {
+    const request: ToolRequest = { callId: 'c1', kind: 'internal', summary: 'x' };
+    const manager = start([request]);
+    for (let turn = 0; turn < 2; turn += 1) {
+      expect(await say(manager)).toBeNull();
+      await finished(manager);
+    }
+    const tools = session(manager).items.filter((item) => item.kind === 'tool');
+    expect(tools.map((item) => item.state)).toEqual(['done', 'done']);
+  });
+
   it('refuses agents that are not wired up yet', async () => {
     const [bee] = store.snapshot.hives[0]?.bees ?? [];
     if (!bee) throw new Error('No bee');

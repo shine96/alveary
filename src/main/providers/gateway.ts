@@ -98,7 +98,10 @@ export class ModelGateway {
       response.end();
       return;
     }
-    const token = /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1];
+    // Claude Code 用 Authorization，其他代理按 Anthropic 接口的惯例用 x-api-key。
+    const token =
+      /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ??
+      String(request.headers['x-api-key'] ?? '');
     const route = token ? this.#routes.get(token) : undefined;
     if (!route) return fail(response, 401, 'authentication_error', 'Invalid token');
     const url = new URL(request.url ?? '/', 'http://localhost');

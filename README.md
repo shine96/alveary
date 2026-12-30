@@ -27,10 +27,10 @@ Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群
 - 用 ⌘K 搜索 Bot、记忆、通信和决策
 - 接入各大模型厂商：Anthropic、OpenAI、Gemini、Grok、DeepSeek、通义千问、Kimi、智谱、豆包、MiniMax、混元、千帆、小米 MiMo、阶跃星辰、硅基流动、OpenRouter，也可以添加自定义供应商
 - 密钥加密保存在本机，Bot 读不到
-- 检测本机安装的代理
+- 检测本机安装的代理，可以试用 Kimi Code、Qwen Code、CodeBuddy Code 和 Qoder CLI
 - 三套主题：暖白纸感、冷灰、深色
 
-其他代理还在做，完整清单见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+其他代理还在做，完整清单见 [docs/ROADMAP.md](docs/ROADMAP.md)。每个版本改了什么，见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 下载
 
@@ -84,12 +84,24 @@ npm run dev
 
 四种接入方式使用同一套事件和确认流程。
 
-| 代理        | 接入方式                                                 | 状态     |
-| ----------- | -------------------------------------------------------- | -------- |
-| Claude Code | Claude Agent SDK                                         | 可以使用 |
-| Codex       | `codex app-server`                                       | 计划中   |
-| Pi          | RPC 模式                                                 | 计划中   |
-| 其他代理    | [Agent Client Protocol](https://agentclientprotocol.com) | 计划中   |
+| 代理                                            | 接入方式                                                 | 状态     |
+| ----------------------------------------------- | -------------------------------------------------------- | -------- |
+| Claude Code                                     | Claude Agent SDK                                         | 可以使用 |
+| Codex                                           | `codex app-server`                                       | 计划中   |
+| Pi                                              | RPC 模式                                                 | 计划中   |
+| Kimi Code、Qwen Code、CodeBuddy Code、Qoder CLI | [Agent Client Protocol](https://agentclientprotocol.com) | 试用     |
+| 其他代理                                        | [Agent Client Protocol](https://agentclientprotocol.com) | 计划中   |
+
+“试用”指按官方文档写好了，但只用模拟的代理测过。使用前先装好对应的命令并登录：
+
+| 代理           | 安装                                        | 登录                      | 模型                             |
+| -------------- | ------------------------------------------- | ------------------------- | -------------------------------- |
+| Kimi Code      | `npm install -g @moonshot-ai/kimi-code`     | `kimi login`              | 自己的账号，或在设置里添加的厂商 |
+| Qwen Code      | `npm install -g @qwen-code/qwen-code`       | 运行 `qwen`，输入 `/auth` | 自己的账号，或在设置里添加的厂商 |
+| CodeBuddy Code | `npm install -g @tencent-ai/codebuddy-code` | 运行 `codebuddy`          | 自己账号的默认模型               |
+| Qoder CLI      | `npm install -g @qoder-ai/qodercli`         | `qodercli login`          | 自己账号的默认模型               |
+
+这些代理是独立的程序，部分内置工具不会先来询问。Alveary 会把它们设成逐项询问的模式，命令由 Alveary 代为执行；发现没有先问就做了规则不允许的事，会立刻停下并记进审计，但那一步已经发生了。
 
 ## 参与开发
 

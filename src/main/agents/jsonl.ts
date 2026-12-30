@@ -10,11 +10,24 @@ export class JsonlDecoder {
   #decoder = new StringDecoder('utf8');
   #buffer = '';
 
+  /** 默认遇到不是 JSON 的行就抛错。给了 `onInvalid` 时交给它，然后跳过这一行。 */
+  constructor(private readonly onInvalid?: (line: string) => void) {}
+
   push(chunk: Uint8Array): unknown[] {
     this.#buffer += this.#decoder.write(chunk);
     const lines = this.#buffer.split('\n');
     this.#buffer = lines.pop() ?? '';
-    return lines.filter((line) => line.trim() !== '').map((line) => JSON.parse(line) as unknown);
+    return lines
+      .filter((line) => line.trim() !== '')
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as unknown];
+        } catch (error) {
+          if (!this.onInvalid) throw error;
+          this.onInvalid(line);
+          return [];
+        }
+      });
   }
 }
 
