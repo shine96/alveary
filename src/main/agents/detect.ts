@@ -11,19 +11,24 @@ const VERSION_TIMEOUT_MS = 5_000;
 
 /** 从访达启动的 macOS 应用拿不到 shell 里的 PATH，所以补上常见安装位置。 */
 export function searchPath(path = process.env.PATH ?? '', home = homedir()): string[] {
-  const extra = [
-    join(home, '.local/bin'),
-    join(home, '.bun/bin'),
-    join(home, '.npm-global/bin'),
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-  ];
+  const extra =
+    process.platform === 'win32'
+      ? [join(home, '.local', 'bin'), join(home, 'AppData', 'Roaming', 'npm')]
+      : [
+          join(home, '.local/bin'),
+          join(home, '.bun/bin'),
+          join(home, '.npm-global/bin'),
+          '/opt/homebrew/bin',
+          '/usr/local/bin',
+        ];
   return [...new Set([...path.split(delimiter).filter(Boolean), ...extra])];
 }
 
 async function findCommand(command: string, directories: string[]): Promise<string | undefined> {
-  for (const directory of directories) {
-    const candidate = join(directory, command);
+  const names = process.platform === 'win32' ? [`${command}.exe`, `${command}.cmd`] : [command];
+  for (const candidate of directories.flatMap((directory) =>
+    names.map((name) => join(directory, name)),
+  )) {
     try {
       await access(candidate, constants.X_OK);
       return candidate;
@@ -40,6 +45,8 @@ export async function detectRuntime(
 ): Promise<DetectedRuntime> {
   const path = await findCommand(runtime.command, directories);
   if (!path) return { ...runtime, installed: false };
+  // Node 不能直接执行 .cmd，只报告已安装，不读版本。
+  if (path.endsWith('.cmd')) return { ...runtime, installed: true, path };
   try {
     const { stdout } = await run(path, ['--version'], {
       timeout: VERSION_TIMEOUT_MS,

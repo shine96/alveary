@@ -33,6 +33,7 @@ export function AgentsView() {
             <tr>
               <th scope="col">代理</th>
               <th scope="col">接入方式</th>
+              <th scope="col">Alveary 支持</th>
               <th scope="col">这台电脑</th>
             </tr>
           </thead>
@@ -48,8 +49,11 @@ export function AgentsView() {
                   </span>
                 </th>
                 <td className="mono">{TRANSPORT_LABEL[runtime.transport]}</td>
+                <td>{runtime.ready ? '可以使用' : <span className="muted">还没接入</span>}</td>
                 <td>
-                  {runtime.installed ? (
+                  {runtime.transport === 'claude-agent-sdk' ? (
+                    '应用自带，不需要安装'
+                  ) : runtime.installed ? (
                     <>
                       已安装 {runtime.version}
                       <span className="mono muted block">{runtime.path}</span>

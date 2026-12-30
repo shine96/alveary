@@ -1,27 +1,93 @@
+import { writeFile } from 'node:fs/promises';
 import { IPC } from '@shared/ipc';
-import { BrowserWindow, type IpcMainInvokeEvent, ipcMain } from 'electron';
+import { BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, shell } from 'electron';
 import { detectRuntimes } from './agents/detect';
+import { getPermissions, openPrivacyPane } from './computer';
+import { type AuditLog, toCsv } from './hives/audit-log';
+import type { HiveStore } from './hives/store';
 import { getMagpieStatus } from './magpie/client';
+import type { SessionManager } from './sessions/manager';
 import type { SettingsStore } from './settings-store';
 
 /** 只接受我们自己窗口的主框架发来的调用。 */
-function assertTrusted(event: IpcMainInvokeEvent): void {
+function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
   const window = BrowserWindow.fromWebContents(event.sender);
   if (!window || event.senderFrame !== window.webContents.mainFrame) {
     throw new Error('Rejected IPC call from an untrusted frame');
   }
+  return window;
 }
 
-function handle<Result>(channel: string, run: (input: unknown) => Result | Promise<Result>): void {
-  ipcMain.handle(channel, (event, input: unknown) => {
-    assertTrusted(event);
-    return run(input);
-  });
+function handle<Result>(
+  channel: string,
+  run: (input: unknown, window: BrowserWindow) => Result | Promise<Result>,
+): void {
+  ipcMain.handle(channel, (event, input: unknown) => run(input, trustedWindow(event)));
 }
 
-export function registerIpc(settings: SettingsStore): void {
+interface Services {
+  settings: SettingsStore;
+  hives: HiveStore;
+  audit: AuditLog;
+  pickedFolders: Set<string>;
+  sessions: SessionManager;
+}
+
+export function registerIpc({ settings, hives, audit, pickedFolders, sessions }: Services): void {
+  const findHive = (id: unknown) => hives.snapshot.hives.find((hive) => hive.id === id);
+
   handle(IPC.detectAgents, () => detectRuntimes());
   handle(IPC.magpieStatus, () => getMagpieStatus());
   handle(IPC.getSettings, () => settings.value);
   handle(IPC.updateSettings, (patch) => settings.update(patch));
+
+  handle(IPC.loadHives, () => hives.snapshot);
+  handle(IPC.dispatch, async (action) => {
+    const result = await hives.dispatch(action);
+    sessions.reconcile();
+    return result;
+  });
+  handle(IPC.pickFolder, async (_input, window) => {
+    const { filePaths } = await dialog.showOpenDialog(window, {
+      title: '选择项目文件夹',
+      buttonLabel: '选择',
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    const [folder] = filePaths;
+    if (!folder) return null;
+    pickedFolders.add(folder);
+    return folder;
+  });
+  handle(IPC.revealFolder, (hiveId) => {
+    const folder = findHive(hiveId)?.folder;
+    if (folder) shell.showItemInFolder(folder);
+  });
+
+  handle(IPC.listSessions, (hiveId) => sessions.list(String(hiveId)));
+  handle(IPC.sendPrompt, (input) => {
+    const { hiveId, beeId, text } = (input ?? {}) as Record<string, unknown>;
+    return sessions.send(String(hiveId), String(beeId), typeof text === 'string' ? text : '');
+  });
+  handle(IPC.answerApproval, (input) => {
+    const { approvalId, allow } = (input ?? {}) as Record<string, unknown>;
+    // 只有明确的 true 才算同意。
+    sessions.answer(String(approvalId), allow === true);
+  });
+  handle(IPC.stopSession, (beeId) => sessions.stop(String(beeId)));
+
+  handle(IPC.listAudit, (hiveId) => audit.list(String(hiveId)));
+  handle(IPC.exportAudit, async (hiveId, window) => {
+    const hive = findHive(hiveId);
+    if (!hive) return false;
+    const { filePath } = await dialog.showSaveDialog(window, {
+      defaultPath: `${hive.name.replace(/[/\\:]/g, '-')} 审计记录.csv`,
+      filters: [{ name: 'CSV', extensions: ['csv'] }],
+    });
+    if (!filePath) return false;
+    await writeFile(filePath, toCsv(await audit.list(hive.id)));
+    return true;
+  });
+
+  handle(IPC.computerPermissions, () => getPermissions());
+  handle(IPC.openPrivacyPane, (pane) => openPrivacyPane(pane));
 }

@@ -1,6 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { DEFAULT_SETTINGS, parseSettings, type Settings } from '@shared/settings';
+import { writeJson } from './json-file';
 
 export class SettingsStore {
   #value: Settings = DEFAULT_SETTINGS;
@@ -22,14 +22,11 @@ export class SettingsStore {
     return this.#value;
   }
 
-  /** 排队写入，先写临时文件再改名，避免留下写了一半的设置。 */
+  /** 排队写入，保证先后顺序。 */
   update(patch: unknown): Promise<Settings> {
     const next = this.#queue.then(async () => {
       const merged = parseSettings({ ...this.#value, ...(patch as Partial<Settings> | null) });
-      await mkdir(dirname(this.file), { recursive: true });
-      const temporary = `${this.file}.tmp`;
-      await writeFile(temporary, `${JSON.stringify(merged, null, 2)}\n`);
-      await rename(temporary, this.file);
+      await writeJson(this.file, merged);
       this.#value = merged;
       return merged;
     });

@@ -1,43 +1,186 @@
-export type BeeStatus = 'running' | 'waiting' | 'idle' | 'failed';
+import { z } from 'zod';
+import { RUNTIMES } from './agents';
+import { isLevelAllowed, RULE_IDS, RULE_LEVELS, type RuleId, type Rules } from './rules';
+
+/*
+ * 蜂巢的数据模型。这里引入了 zod，所以界面代码只能 `import type`，
+ * 需要在界面里用的常量放到别的 shared 文件。
+ */
+const id = z.string().min(1).max(64);
+const timestamp = z.iso.datetime();
+const line = (max: number) => z.string().trim().min(1).max(max);
+const paragraph = (max: number) => z.string().trim().max(max);
+
+export const beeIcon = z.enum(['chart', 'compass', 'shield', 'cube', 'search', 'pen', 'chat']);
+const runtimeId = z.string().refine((value) => RUNTIMES.some((runtime) => runtime.id === value));
+
+const beeProfile = {
+  name: line(40),
+  role: line(40),
+  instructions: paragraph(4000),
+  icon: beeIcon,
+  runtimeId,
+  /** 空字符串表示用代理自己的默认模型。 */
+  model: paragraph(200),
+};
 
 /** 蜂巢里的一个工作角色。它由某个代理驱动，但不等于那个代理。 */
-export interface Bee {
-  id: string;
-  name: string;
-  role: string;
-  status: BeeStatus;
-  runtimeId: string;
+const bee = z.object({
+  id,
+  ...beeProfile,
+  status: z.enum(['running', 'waiting', 'idle', 'failed']),
   /** 一句话说明它此刻在做什么。 */
-  activity: string;
-}
+  activity: z.string(),
+  /** 正在等用户处理的决策。 */
+  waitingFor: id.optional(),
+});
 
-/** Bot 之间的一条消息。`to` 也可以是 quorum 或 comb。 */
-export interface WaggleMessage {
-  id: string;
-  from: string;
-  to: string;
-  at: string;
-  text: string;
-  needsUser?: boolean;
-}
+const message = z.object({
+  id,
+  /** Bot 的 id，或 `user`。 */
+  from: id,
+  /** Bot 的 id，或 `hive`、`quorum`、`comb`。 */
+  to: id,
+  at: timestamp,
+  kind: z.enum(['handoff', 'conclusion', 'ask', 'note']),
+  text: line(4000),
+  basis: z.string().optional(),
+  decisionId: id.optional(),
+});
 
-export interface QuorumDecision {
-  title: string;
-  agreed: number;
-  total: number;
-  note: string;
-}
+const memoryContent = {
+  kind: z.enum(['fact', 'rule', 'decision', 'file']),
+  title: line(120),
+  body: paragraph(4000),
+  source: paragraph(200),
+  /** `hive` 表示整个蜂巢，否则是 Bot 的 id。 */
+  scope: id,
+};
 
-export interface Honey {
-  title: string;
-  sections: { title: string; status: string }[];
-}
+const memory = z.object({
+  id,
+  ...memoryContent,
+  author: id,
+  at: timestamp,
+  enabled: z.boolean(),
+});
 
-export interface Hive {
-  id: string;
-  name: string;
-  bees: Bee[];
-  waggle: WaggleMessage[];
-  quorum?: QuorumDecision;
-  honey?: Honey;
-}
+const vote = z.object({
+  beeId: id,
+  choice: z.enum(['agree', 'disagree', 'pending']),
+  reason: z.string(),
+});
+
+const ruling = z.object({
+  choice: z.enum(['approved', 'rejected']),
+  /** 附加条件或说明。 */
+  note: paragraph(500),
+  at: timestamp,
+});
+
+const decision = z.object({
+  id,
+  title: line(120),
+  detail: paragraph(2000),
+  at: timestamp,
+  /** 涉及合规、花钱或对外发送，Bot 同意了也要用户批准。 */
+  needsUser: z.boolean(),
+  votes: z.array(vote),
+  ruling: ruling.optional(),
+});
+
+const honey = z.object({
+  title: z.string(),
+  sections: z.array(z.object({ title: z.string(), status: z.string() })),
+});
+
+const rules = z
+  .record(z.enum(RULE_IDS), z.enum(RULE_LEVELS))
+  .refine((value) => RULE_IDS.every((rule) => isLevelAllowed(rule, value[rule])));
+
+const hive = z.object({
+  id,
+  name: line(60),
+  goal: paragraph(1000),
+  /** Bot 能读写的项目文件夹。示例蜂巢没有。 */
+  folder: z.string().optional(),
+  sample: z.boolean(),
+  paused: z.boolean(),
+  at: timestamp,
+  bees: z.array(bee),
+  waggle: z.array(message),
+  memories: z.array(memory),
+  decisions: z.array(decision),
+  rules,
+  honey: honey.optional(),
+});
+
+export const hiveFile = z.object({ version: z.literal(1), hives: z.array(hive) });
+
+export type BeeIcon = z.infer<typeof beeIcon>;
+export type Bee = z.infer<typeof bee>;
+export type BeeStatus = Bee['status'];
+export type BeeProfile = Pick<Bee, keyof typeof beeProfile>;
+export type WaggleMessage = z.infer<typeof message>;
+export type Memory = z.infer<typeof memory>;
+export type MemoryContent = Pick<Memory, keyof typeof memoryContent>;
+export type Decision = z.infer<typeof decision>;
+export type Hive = Omit<z.infer<typeof hive>, 'rules'> & { rules: Rules };
+
+const on = { hiveId: id };
+
+/** 用户能对蜂巢做的全部改动。界面发来，主进程校验后执行。 */
+export const hiveAction = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('hive.create'),
+    name: line(60),
+    goal: paragraph(1000),
+    folder: z.string().min(1),
+  }),
+  z.object({ type: z.literal('hive.createSample') }),
+  z.object({ type: z.literal('hive.update'), ...on, name: line(60), goal: paragraph(1000) }),
+  z.object({ type: z.literal('hive.remove'), ...on }),
+  z.object({ type: z.literal('hive.setPaused'), ...on, paused: z.boolean() }),
+  z.object({ type: z.literal('bee.add'), ...on, profile: z.object(beeProfile) }),
+  z.object({ type: z.literal('bee.update'), ...on, beeId: id, profile: z.object(beeProfile) }),
+  z.object({ type: z.literal('bee.remove'), ...on, beeId: id }),
+  z.object({ type: z.literal('waggle.post'), ...on, to: id, text: line(4000) }),
+  z.object({ type: z.literal('memory.add'), ...on, content: z.object(memoryContent) }),
+  z.object({
+    type: z.literal('memory.update'),
+    ...on,
+    memoryId: id,
+    content: z.object(memoryContent),
+  }),
+  z.object({
+    type: z.literal('memory.setEnabled'),
+    ...on,
+    memoryId: id,
+    enabled: z.boolean(),
+  }),
+  z.object({ type: z.literal('memory.remove'), ...on, memoryId: id }),
+  z.object({
+    type: z.literal('decision.propose'),
+    ...on,
+    title: line(120),
+    detail: paragraph(2000),
+    needsUser: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('decision.rule'),
+    ...on,
+    decisionId: id,
+    choice: z.enum(['approved', 'rejected']),
+    note: paragraph(500),
+  }),
+  z.object({ type: z.literal('decision.reopen'), ...on, decisionId: id }),
+  z.object({
+    type: z.literal('rule.set'),
+    ...on,
+    rule: z.enum(RULE_IDS),
+    level: z.enum(RULE_LEVELS),
+  }),
+]);
+
+export type HiveAction = z.infer<typeof hiveAction>;
+export type { RuleId };

@@ -1,22 +1,20 @@
-import type { Bee, BeeStatus, WaggleMessage } from '@shared/hive';
+import type { Hive } from '@shared/hive';
+import { BeeGlyph } from '../../components/BeeGlyph';
 import { CELL_HEIGHT, CELL_WIDTH, layoutCells } from './layout';
-
-export const STATUS_LABEL: Record<BeeStatus, string> = {
-  running: '执行中',
-  waiting: '等你确认',
-  idle: '空闲',
-  failed: '出错',
-};
+import { statusLabel } from './status';
 
 interface HiveCanvasProps {
-  bees: Bee[];
-  waggle: WaggleMessage[];
+  hive: Hive;
   selectedId: string | undefined;
   onSelect(id: string): void;
+  onAdd(): void;
 }
 
-export function HiveCanvas({ bees, waggle, selectedId, onSelect }: HiveCanvasProps) {
-  const { width, height, origins } = layoutCells(bees.length);
+export function HiveCanvas({ hive, selectedId, onSelect, onAdd }: HiveCanvasProps) {
+  const { bees, waggle } = hive;
+  // 最后一格留给“添加 Bot”。
+  const { width, height, origins } = layoutCells(bees.length + 1);
+  const addOrigin = origins[bees.length];
   const centers = new Map(
     bees.map((bee, index) => {
       const origin = origins[index] ?? { x: 0, y: 0 };
@@ -24,10 +22,10 @@ export function HiveCanvas({ bees, waggle, selectedId, onSelect }: HiveCanvasPro
     }),
   );
   // 只有两端都是蜂时才画线，发往 quorum 或 comb 的消息没有对应蜂室。
-  const links = waggle.flatMap((message) => {
-    const from = centers.get(message.from);
-    const to = centers.get(message.to);
-    return from && to ? [{ id: message.id, from, to }] : [];
+  const pairs = new Set(waggle.map((message) => [message.from, message.to].sort().join(' ')));
+  const links = [...pairs].flatMap((pair) => {
+    const [from, to] = pair.split(' ').map((id) => centers.get(id));
+    return from && to ? [{ id: pair, from, to }] : [];
   });
 
   return (
@@ -58,12 +56,26 @@ export function HiveCanvas({ bees, waggle, selectedId, onSelect }: HiveCanvasPro
               <polygon className="cell-body" points="53,12 135,12 175,81 135,150 53,150 13,81" />
             </svg>
             <span className="cell-text">
+              <BeeGlyph icon={bee.icon} />
               <strong>{bee.name}</strong>
               <span>{bee.role}</span>
-              <span className="cell-status">{STATUS_LABEL[bee.status]}</span>
+              <span className="cell-status">{statusLabel(hive, bee)}</span>
             </span>
           </button>
         ))}
+        <button
+          type="button"
+          className="cell cell-add"
+          style={{ left: addOrigin?.x, top: addOrigin?.y }}
+          onClick={onAdd}
+        >
+          <svg viewBox="0 0 188 162" aria-hidden="true">
+            <polygon className="cell-body" points="53,12 135,12 175,81 135,150 53,150 13,81" />
+          </svg>
+          <span className="cell-text">
+            <strong>添加 Bot</strong>
+          </span>
+        </button>
       </div>
     </div>
   );

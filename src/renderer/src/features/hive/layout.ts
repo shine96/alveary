@@ -26,16 +26,20 @@ const DIRECTIONS: readonly Cell[] = [
 export function spiral(count: number): Cell[] {
   const cells: Cell[] = count > 0 ? [{ q: 0, r: 0 }] : [];
   for (let ring = 1; cells.length < count; ring += 1) {
-    // 每圈从正上方出发，沿六条边走完。
+    // 从正上方出发，沿六条边走完一圈。
+    const around: Cell[] = [];
     let cell: Cell = { q: 0, r: -ring };
     for (const direction of DIRECTIONS) {
-      for (let step = 0; step < ring && cells.length < count; step += 1) {
-        cells.push(cell);
+      for (let step = 0; step < ring; step += 1) {
+        around.push(cell);
         cell = { q: cell.q + direction.q, r: cell.r + direction.r };
       }
     }
+    // 画布偏宽，所以第二圈起从正右方开始放，先占横向空间。
+    const start = ring === 1 ? 0 : ring + Math.floor(ring / 2);
+    cells.push(...around.slice(start), ...around.slice(0, start));
   }
-  return cells;
+  return cells.slice(0, count);
 }
 
 /** 蜂室中心点，以中心蜂室为原点。 */

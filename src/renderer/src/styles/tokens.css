@@ -1,6 +1,6 @@
 /*
  * 设计变量。品牌色（见 AGENTS.md）只在这里写色值，其他样式一律用变量。
- * 颜色表示状态：honey 执行中，ask 等用户处理，idle 空闲，del 出错。
+ * 颜色表示状态：honey 执行中，ask 等用户处理，idle 空闲，del 出错或删除，ok 已完成。
  */
 :root,
 [data-theme="paper"] {
@@ -17,12 +17,16 @@
   --idle: #efe4cf; /* Wax */
   --ask: #ae4a33;
   --ask-bg: #faece5;
+  --ok: #34501f;
+  --ok-bg: #e3ead8;
   --del: #8f2b3b;
   --del-bg: #f8e3df;
   --cell-from: #fdf6e4;
   --cell-to: #ebc98a;
   --primary: #d99a2b;
   --on-primary: #2b2118;
+  --confirm: var(--ink);
+  --on-confirm: var(--bg);
   --mark-line: #b9771a;
   --mark-wax: #efe4cf;
   --mark-soft: #f3ddb0;
@@ -43,12 +47,16 @@
   --idle: #d3dad8;
   --ask: #1d5bd0;
   --ask-bg: #edf3ff;
+  --ok: #175c37;
+  --ok-bg: #e4f3ea;
   --del: #a02f28;
   --del-bg: #fbeae8;
   --cell-from: #fff8e0;
   --cell-to: #f6d570;
   --primary: #15191a;
   --on-primary: #ffffff;
+  --confirm: var(--ink);
+  --on-confirm: var(--bg);
   --mark-line: #b9771a;
   --mark-wax: #efe4cf;
   --mark-soft: #f3ddb0;
@@ -69,12 +77,16 @@
   --idle: #4a3d2e;
   --ask: #ee9a82;
   --ask-bg: #47271d;
+  --ok: #bcdba5;
+  --ok-bg: #2c3d26;
   --del: #f2a8a6;
   --del-bg: #4a2425;
   --cell-from: #4a3718;
   --cell-to: #7a5519;
   --primary: #d99a2b;
   --on-primary: #2b2118;
+  --confirm: #f3ddb0;
+  --on-confirm: #2b2118;
   --mark-line: #f3ddb0; /* 反白版标志：下方两格镂空 */
   --mark-wax: transparent;
   --mark-soft: transparent;

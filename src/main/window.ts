@@ -13,6 +13,7 @@ export function createWindow(theme: Theme): BrowserWindow {
     minHeight: 720,
     show: false,
     title: 'Alveary',
+    autoHideMenuBar: true,
     backgroundColor: BACKGROUND[theme],
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 15 } }

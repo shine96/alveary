@@ -1,6 +1,11 @@
 import { join } from 'node:path';
+import { IPC_EVENT } from '@shared/ipc';
 import { app, BrowserWindow, session } from 'electron';
+import { claudeCodeDriver } from './agents/claude-code';
+import { AuditLog } from './hives/audit-log';
+import { HiveStore } from './hives/store';
 import { registerIpc } from './ipc';
+import { SessionManager } from './sessions/manager';
 import { SettingsStore } from './settings-store';
 import { createWindow } from './window';
 
@@ -23,9 +28,28 @@ if (!app.requestSingleInstanceLock()) {
       done(false),
     );
 
-    const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'));
-    await settings.load();
-    registerIpc(settings);
+    const data = app.getPath('userData');
+    const settings = new SettingsStore(join(data, 'settings.json'));
+    const audit = new AuditLog(join(data, 'audit.jsonl'));
+    const pickedFolders = new Set<string>();
+    const hives = new HiveStore(join(data, 'hives.json'), audit, (folder) =>
+      pickedFolders.has(folder),
+    );
+    await Promise.all([settings.load(), hives.load()]);
+    const broadcast = (channel: string, payload: unknown) => {
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
+    };
+    const sessions = new SessionManager(
+      hives,
+      audit,
+      { 'claude-agent-sdk': claudeCodeDriver },
+      {
+        session: (changed) => broadcast(IPC_EVENT.sessionChanged, changed),
+        hives: (changed) => broadcast(IPC_EVENT.hivesChanged, changed),
+      },
+    );
+    app.on('will-quit', () => sessions.stopAll());
+    registerIpc({ settings, hives, audit, pickedFolders, sessions });
     createWindow(settings.value.theme);
 
     app.on('activate', () => {

@@ -1,5 +1,11 @@
-import { type AlvearyApi, IPC } from '@shared/ipc';
+import { type AlvearyApi, IPC, IPC_EVENT } from '@shared/ipc';
 import { contextBridge, ipcRenderer } from 'electron';
+
+function subscribe<Payload>(channel: string, listener: (payload: Payload) => void): () => void {
+  const handler = (_event: unknown, payload: Payload) => listener(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.off(channel, handler);
+}
 
 const api: AlvearyApi = {
   platform: process.platform,
@@ -7,6 +13,21 @@ const api: AlvearyApi = {
   magpieStatus: () => ipcRenderer.invoke(IPC.magpieStatus),
   getSettings: () => ipcRenderer.invoke(IPC.getSettings),
   updateSettings: (patch) => ipcRenderer.invoke(IPC.updateSettings, patch),
+  loadHives: () => ipcRenderer.invoke(IPC.loadHives),
+  dispatch: (action) => ipcRenderer.invoke(IPC.dispatch, action),
+  pickFolder: () => ipcRenderer.invoke(IPC.pickFolder),
+  revealFolder: (hiveId) => ipcRenderer.invoke(IPC.revealFolder, hiveId),
+  listAudit: (hiveId) => ipcRenderer.invoke(IPC.listAudit, hiveId),
+  exportAudit: (hiveId) => ipcRenderer.invoke(IPC.exportAudit, hiveId),
+  listSessions: (hiveId) => ipcRenderer.invoke(IPC.listSessions, hiveId),
+  sendPrompt: (hiveId, beeId, text) => ipcRenderer.invoke(IPC.sendPrompt, { hiveId, beeId, text }),
+  answerApproval: (approvalId, allow) =>
+    ipcRenderer.invoke(IPC.answerApproval, { approvalId, allow }),
+  stopSession: (beeId) => ipcRenderer.invoke(IPC.stopSession, beeId),
+  onHivesChanged: (listener) => subscribe(IPC_EVENT.hivesChanged, listener),
+  onSessionChanged: (listener) => subscribe(IPC_EVENT.sessionChanged, listener),
+  computerPermissions: () => ipcRenderer.invoke(IPC.computerPermissions),
+  openPrivacyPane: (pane) => ipcRenderer.invoke(IPC.openPrivacyPane, pane),
 };
 
 contextBridge.exposeInMainWorld('alveary', api);

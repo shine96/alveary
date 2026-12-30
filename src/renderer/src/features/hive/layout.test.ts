@@ -23,6 +23,12 @@ describe('hive layout', () => {
     expect(Math.max(...distances) - Math.min(...distances)).toBeLessThan(3);
   });
 
+  it('puts the eighth cell to the right, not on top', () => {
+    const eighth = toPoint(spiral(8)[7] ?? { q: 0, r: 0 });
+    expect(eighth.x).toBeGreaterThan(CELL_WIDTH);
+    expect(Math.abs(eighth.y)).toBeLessThan(CELL_HEIGHT);
+  });
+
   it('keeps every cell inside the canvas', () => {
     expect(layoutCells(0)).toEqual({ width: 0, height: 0, origins: [] });
     const { width, height, origins } = layoutCells(8);

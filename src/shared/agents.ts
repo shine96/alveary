@@ -9,6 +9,8 @@ export interface RuntimeDefinition {
   transport: RuntimeTransport;
   /** 用来检测是否已安装的命令名。 */
   command: string;
+  /** 驱动已经写好，可以真正执行工作。 */
+  ready: boolean;
 }
 
 export const RUNTIMES: readonly RuntimeDefinition[] = [
@@ -18,11 +20,33 @@ export const RUNTIMES: readonly RuntimeDefinition[] = [
     glyph: 'C',
     transport: 'claude-agent-sdk',
     command: 'claude',
+    ready: true,
   },
-  { id: 'codex', name: 'Codex', glyph: 'X', transport: 'codex-app-server', command: 'codex' },
-  { id: 'pi', name: 'Pi', glyph: 'π', transport: 'pi-rpc', command: 'pi' },
-  { id: 'gemini', name: 'Gemini CLI', glyph: 'G', transport: 'acp', command: 'gemini' },
-  { id: 'opencode', name: 'OpenCode', glyph: 'O', transport: 'acp', command: 'opencode' },
+  {
+    id: 'codex',
+    name: 'Codex',
+    glyph: 'X',
+    transport: 'codex-app-server',
+    command: 'codex',
+    ready: false,
+  },
+  { id: 'pi', name: 'Pi', glyph: 'π', transport: 'pi-rpc', command: 'pi', ready: false },
+  {
+    id: 'gemini',
+    name: 'Gemini CLI',
+    glyph: 'G',
+    transport: 'acp',
+    command: 'gemini',
+    ready: false,
+  },
+  {
+    id: 'opencode',
+    name: 'OpenCode',
+    glyph: 'O',
+    transport: 'acp',
+    command: 'opencode',
+    ready: false,
+  },
 ];
 
 export interface DetectedRuntime extends RuntimeDefinition {

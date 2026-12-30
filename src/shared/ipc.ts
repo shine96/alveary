@@ -1,5 +1,9 @@
 import type { DetectedRuntime } from './agents';
+import type { AuditEntry } from './audit';
+import type { ComputerPermissions, PrivacyPane } from './computer';
+import type { Hive, HiveAction } from './hive';
 import type { MagpieStatus } from './magpie';
+import type { Session } from './session';
 import type { Settings } from './settings';
 
 export const IPC = {
@@ -7,7 +11,35 @@ export const IPC = {
   magpieStatus: 'magpie:status',
   getSettings: 'settings:get',
   updateSettings: 'settings:update',
+  loadHives: 'hives:load',
+  dispatch: 'hives:dispatch',
+  pickFolder: 'hives:pick-folder',
+  revealFolder: 'hives:reveal-folder',
+  listAudit: 'audit:list',
+  exportAudit: 'audit:export',
+  listSessions: 'sessions:list',
+  sendPrompt: 'sessions:send',
+  answerApproval: 'sessions:answer',
+  stopSession: 'sessions:stop',
+  computerPermissions: 'computer:permissions',
+  openPrivacyPane: 'computer:open-privacy-pane',
 } as const;
+
+/** 主进程主动推给界面的消息。 */
+export const IPC_EVENT = {
+  hivesChanged: 'hives:changed',
+  sessionChanged: 'sessions:changed',
+} as const;
+
+export interface HivesSnapshot {
+  hives: Hive[];
+  /** 数据文件损坏时，原文件改名保存到了这里。 */
+  corruptBackup?: string;
+}
+
+/** 失败原因是给用户看的中文，不是异常堆栈。 */
+export type DispatchResult =
+  { ok: true; hives: Hive[]; hiveId: string } | { ok: false; message: string };
 
 /** preload 暴露给界面的全部能力，也就是 `window.alveary`。 */
 export interface AlvearyApi {
@@ -16,4 +48,23 @@ export interface AlvearyApi {
   magpieStatus(): Promise<MagpieStatus>;
   getSettings(): Promise<Settings>;
   updateSettings(patch: Partial<Settings>): Promise<Settings>;
+  loadHives(): Promise<HivesSnapshot>;
+  dispatch(action: HiveAction): Promise<DispatchResult>;
+  /** 用户取消时返回 `null`。 */
+  pickFolder(): Promise<string | null>;
+  revealFolder(hiveId: string): Promise<void>;
+  /** 最近的记录在前。 */
+  listAudit(hiveId: string): Promise<AuditEntry[]>;
+  /** 返回是否真的保存了文件。 */
+  exportAudit(hiveId: string): Promise<boolean>;
+  listSessions(hiveId: string): Promise<Session[]>;
+  /** 返回 `null` 表示已经开始，否则是没能开始的原因。 */
+  sendPrompt(hiveId: string, beeId: string, text: string): Promise<string | null>;
+  answerApproval(approvalId: string, allow: boolean): Promise<void>;
+  stopSession(beeId: string): Promise<void>;
+  /** 返回取消订阅的函数。 */
+  onHivesChanged(listener: (hives: Hive[]) => void): () => void;
+  onSessionChanged(listener: (session: Session) => void): () => void;
+  computerPermissions(): Promise<ComputerPermissions>;
+  openPrivacyPane(pane: PrivacyPane): Promise<void>;
 }

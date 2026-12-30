@@ -11,9 +11,11 @@ const runtime: RuntimeDefinition = {
   glyph: 'F',
   transport: 'acp',
   command: 'fake-agent',
+  ready: false,
 };
 
-describe('detectRuntime', () => {
+// 用 shell 脚本冒充命令，Windows 不能执行。
+describe.skipIf(process.platform === 'win32')('detectRuntime', () => {
   let directory: string;
   const install = async (script: string) => {
     const file = join(directory, 'fake-agent');
@@ -51,9 +53,12 @@ describe('detectRuntime', () => {
   });
 });
 
-it('searchPath keeps PATH first and adds common locations once', () => {
-  const result = searchPath('/custom:/usr/local/bin', '/home/me');
-  expect(result.slice(0, 2)).toEqual(['/custom', '/usr/local/bin']);
-  expect(result).toContain('/home/me/.local/bin');
-  expect(result.filter((entry) => entry === '/usr/local/bin')).toHaveLength(1);
-});
+it.skipIf(process.platform === 'win32')(
+  'searchPath keeps PATH first and adds common locations once',
+  () => {
+    const result = searchPath('/custom:/usr/local/bin', '/home/me');
+    expect(result.slice(0, 2)).toEqual(['/custom', '/usr/local/bin']);
+    expect(result).toContain('/home/me/.local/bin');
+    expect(result.filter((entry) => entry === '/usr/local/bin')).toHaveLength(1);
+  },
+);

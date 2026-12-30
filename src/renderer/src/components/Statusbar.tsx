@@ -21,7 +21,7 @@ interface StatusbarProps {
 export function Statusbar({ magpie, onOpenModels }: StatusbarProps) {
   return (
     <footer className="statusbar">
-      <span>所有 Bot 都在这台电脑上工作</span>
+      <span>Alveary {__RELEASE_VERSION__}</span>
       <button type="button" onClick={onOpenModels}>
         {describe(magpie)}
       </button>

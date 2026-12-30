@@ -31,13 +31,22 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 ## 目录
 
-- `src/main/`：主进程。`agents/` 放代理驱动，`magpie/` 放网关客户端。
+- `src/main/`：主进程。`hives/` 放蜂巢数据和审计，`sessions/` 放会话和权限判断，`agents/` 放代理驱动，`magpie/` 放网关客户端。
 - `src/preload/`：把 `window.alveary` 暴露给界面，不写业务逻辑。
 - `src/renderer/src/`：React 界面，按 `features/<功能>/` 组织。
 - `src/shared/`：两侧共用的类型和纯函数，不能引用 Electron、Node 或 DOM。
 - `resources/brand/`：品牌资源。
 
 新增一个 IPC 能力要改四处：`src/shared/ipc.ts`、`src/main/ipc.ts`、`src/preload/index.ts`，以及界面里的调用。
+
+## 蜂巢数据
+
+- 数据模型和全部改动定义在 `src/shared/hive.ts`，用 zod 校验。界面只能 `import type` 这个文件，否则 zod 会被打进界面。
+- 改动只有一条路：界面 `dispatch(action)`，主进程校验后交给 `src/main/hives/reducer.ts`。reducer 是纯函数，每项改动都要返回一句审计说明。
+- 新增改动要加：`hiveAction` 里的 schema、reducer 分支、`store.test.ts` 里的测试。
+- 修改持久化结构时要兼容旧的 `hives.json`。读不懂的文件会改名保留，不会被覆盖。
+- 权限档位的安全底线在 `src/shared/rules.ts`，主进程会再校验一次。
+- 项目文件夹只接受用户在系统对话框里选过的路径。
 
 ## 接入代理
 
@@ -48,6 +57,10 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 | Pi          | `pi --mode rpc`，stdio    | 等到 `agent_settled` 才算本轮结束                                                |
 | 其他代理    | ACP                       | 确认请求走 `session/request_permission`                                          |
 
+- 代理用任何工具前都要先调用 `check`，结果是 `ask` 时再调用 `ask` 等用户决定，只读操作也不例外。判断逻辑只写在 `src/main/sessions/policy.ts`。
+- 命令文本的识别只能让结果更严，不能用来放行。
+- 不加载用户或项目里的代理设置（Claude Code 用 `settingSources: []`），其中的放行规则和 hooks 会绕过蜂巢规则。
+- 驱动写好并真实运行过之后，才把 `RUNTIMES` 里的 `ready` 改成 `true`。
 - 每种接入方式实现 `src/main/agents/driver.ts` 里的 `AgentDriver`，把各自的协议翻译成 `AgentEvent`。界面和治理层不能出现某个代理专有的字段。
 - 解析 stdio 用 `JsonlDecoder`，不要用 `node:readline`，它会在 U+2028 和 U+2029 处误断行。
 - 启动子进程用参数数组，不拼接 shell 字符串。
@@ -76,6 +89,13 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 标志最小 24px，应用图标最小 16px。字标用 Fraunces 500，字距 0.02em。
 - 界面文案用中文，蜂巢术语保留英文。按钮写清楚会发生什么，不用 emoji。
 - 没实现的功能不要做成能点的样子。示例数据必须标明“示例”。
+
+## 版本与发布
+
+- 版本号写在 `package.json` 的 `releaseVersion`，从 `0.0.0001` 开始。每次发布只把末尾加 1，除非维护者明确指定版本号。
+- `version` 是安装包工具需要的 semver 写法，由脚本换算，不要手改。
+- 发布步骤：`npm run version:next`（或 `npm run version:next -- 1.2.0` 指定版本），提交，打标签 `v<releaseVersion>`，推送标签。GitHub Actions 会构建三个安装包并创建 Release。
+- 已经发布的版本号不能重复使用。
 
 ## 代码
 

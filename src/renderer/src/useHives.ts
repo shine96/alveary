@@ -1,0 +1,39 @@
+import type { Hive, HiveAction } from '@shared/hive';
+import { createContext, useCallback, useEffect, useState } from 'react';
+
+/** 执行一项改动。成功时返回受影响的蜂巢 id，失败时返回 `null`，原因放进 `NoticeContext`。 */
+export type Dispatch = (action: HiveAction) => Promise<string | null>;
+
+export const NoticeContext = createContext<string | null>(null);
+
+export function useHives() {
+  /** `null` 表示还在读取。 */
+  const [hives, setHives] = useState<Hive[] | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => window.alveary.onHivesChanged(setHives), []);
+
+  useEffect(() => {
+    void window.alveary.loadHives().then((snapshot) => {
+      setHives(snapshot.hives);
+      if (snapshot.corruptBackup) {
+        setNotice(`蜂巢数据读不出来，已重新开始。原文件保存在 ${snapshot.corruptBackup}`);
+      }
+    });
+  }, []);
+
+  const dispatch = useCallback<Dispatch>(async (action) => {
+    const result = await window.alveary.dispatch(action);
+    if (!result.ok) {
+      setNotice(result.message);
+      return null;
+    }
+    setNotice(null);
+    setHives(result.hives);
+    return result.hiveId;
+  }, []);
+
+  const dismissNotice = useCallback(() => setNotice(null), []);
+
+  return { hives, dispatch, notice, dismissNotice };
+}

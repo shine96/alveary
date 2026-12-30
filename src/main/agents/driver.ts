@@ -1,40 +1,45 @@
 import type { RuntimeTransport } from '@shared/agents';
 
-/** 四种接入方式都要翻译成这组事件，界面和治理层只认它。 */
-export type AgentEvent =
-  | { type: 'text'; text: string }
-  | { type: 'tool-start'; callId: string; name: string; input: unknown }
-  | { type: 'tool-end'; callId: string; ok: boolean; output?: string }
-  | { type: 'approval-request'; request: ApprovalRequest }
-  | { type: 'turn-end'; reason: 'completed' | 'cancelled' | 'failed'; message?: string };
-
-export interface ApprovalRequest {
-  id: string;
-  kind: 'command' | 'file-change' | 'network' | 'other';
+/** 代理想做的一件事，已经从各家的工具格式翻译过来。 */
+export interface ToolRequest {
+  callId: string;
+  kind: 'read' | 'write' | 'edit' | 'command' | 'network' | 'internal' | 'other';
+  /** 给用户看的一句话，必须包含完整的命令或路径。 */
   summary: string;
-  detail?: string;
+  path?: string;
+  command?: string;
 }
 
-export type ApprovalDecision = 'allow-once' | 'allow-session' | 'deny';
+/** 各种接入方式都要翻译成这组事件，会话和界面只认它。 */
+export type AgentEvent =
+  /** 代理自己的会话 id，下一轮用它接着说。 */
+  | { type: 'session'; id: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool-start'; callId: string; summary: string }
+  | { type: 'tool-end'; callId: string; ok: boolean };
 
-export interface SessionOptions {
+export type Verdict = 'allow' | 'ask' | 'deny';
+
+export interface TurnOptions {
+  prompt: string;
   cwd: string;
+  /** Bot 的角色、职责和它能用的记忆。 */
+  instructions: string;
   /** 省略时使用代理自己的默认模型。 */
   model?: string;
-  /** 设置后让代理经由 magpie 请求模型。 */
+  /** 设置后经由 magpie 请求模型。 */
   gatewayUrl?: string;
-}
-
-export interface AgentSession {
-  readonly id: string;
-  /** 发出一条消息，并持续产出事件直到本轮结束。 */
-  prompt(text: string): AsyncIterable<AgentEvent>;
-  resolveApproval(requestId: string, decision: ApprovalDecision): Promise<void>;
-  cancel(): Promise<void>;
-  dispose(): Promise<void>;
+  /** 上一轮 `session` 事件给出的 id。 */
+  resume?: string;
+  signal: AbortSignal;
+  /** 每次用工具前都要先问它，包括只读操作。 */
+  check(request: ToolRequest): Promise<Verdict>;
+  /** `check` 返回 `ask` 时，等用户决定。 */
+  ask(request: ToolRequest): Promise<boolean>;
 }
 
 export interface AgentDriver {
   readonly transport: RuntimeTransport;
-  startSession(options: SessionOptions): Promise<AgentSession>;
+  /** 执行一轮。正常结束就返回，出错时抛出能给用户看的 Error。 */
+  runTurn(options: TurnOptions): AsyncIterable<AgentEvent>;
 }

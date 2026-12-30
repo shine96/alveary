@@ -18,6 +18,6 @@ document.documentElement.dataset.platform = window.alveary.platform;
 
 createRoot(root).render(
   <StrictMode>
-    <App initialTheme={settings.theme} />
+    <App initialSettings={settings} />
   </StrictMode>,
 );

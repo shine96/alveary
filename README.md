@@ -11,25 +11,38 @@
 
 Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群 Bot，它们在你自己的电脑上分工、沟通、达成共识，关键决定由你批准。
 
-> **项目处于早期阶段。** 目前只有应用框架和部分界面，还不能让 Bot 真正执行工作。
+> **项目处于早期阶段。** 蜂巢管理和 Claude Code 会话已经可用，但只用模拟模型测试过。Bot 之间还不能自动分工协作。
 
 ## 进度
 
 已经可用：
 
-- 应用外壳和三套主题：暖白纸感、冷灰、深色
-- 蜂巢工作台界面，附一份示例数据
-- 检测本机安装的 Claude Code、Codex、Pi、Gemini CLI 和 OpenCode
-- 检测 magpie，列出它的路由组和模型
+- 新建和管理蜂巢，添加、编辑、移除 Bot，附一个示例蜂巢
+- Waggle 留言，Comb 记忆库，Quorum 决策与批准
+- Propolis 权限规则，以及可以导出 CSV 的审计记录
+- 和 Bot 对话，由 Claude Code 执行工作，敏感操作先问你
+- 用 ⌘K 搜索 Bot、记忆、通信和决策
+- 检测本机安装的代理，读取 magpie 的路由组和模型
+- 三套主题：暖白纸感、冷灰、深色
 
-接下来：
+其他代理和自动协作还在做，完整清单见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-1. 用 Claude Agent SDK 驱动 Claude Code，完成对话、查看改动和确认命令
-2. 接入 Codex（app-server）、Pi（RPC）和其他代理（ACP）
-3. 多个 Bot 协作：通信、共识、记忆、权限与审计
-4. Bot 使用本机浏览器和桌面
+## 下载
 
-## 开始使用
+在 [Releases](https://github.com/shine96/alveary/releases) 下载安装包：
+
+| 电脑                     | 文件                           |
+| ------------------------ | ------------------------------ |
+| Mac（Apple 芯片）        | `Alveary-<版本>-mac-arm64.dmg` |
+| Mac（Intel）             | `Alveary-<版本>-mac-x64.dmg`   |
+| Windows 10 / 11（64 位） | `Alveary-<版本>-win-x64.exe`   |
+
+安装包还没有代码签名，第一次打开会被系统拦下：
+
+- **macOS**：先打开一次，再到“系统设置 → 隐私与安全性”点“仍要打开”。
+- **Windows**：在 SmartScreen 提示里点“更多信息 → 仍要运行”。Bot 执行命令需要先安装 [Git for Windows](https://git-scm.com/downloads/win)。
+
+## 从源码运行
 
 需要 Node.js 22.12 或更高版本。目前只在 macOS 上运行过。
 
@@ -41,6 +54,13 @@ npm run dev
 ```
 
 如果装有 [magpie](https://github.com/yetone/magpie)，先启动它，Alveary 会自动连接 `127.0.0.1:3425`。没有 magpie 也能使用 Alveary。
+
+要让 Bot 执行工作，准备以下任意一种：
+
+- **magpie**：在 Bot 的“模型”里填 magpie 的模型 ID，例如 `deepseek/deepseek-chat`。
+- **Anthropic API 密钥**：设置环境变量 `ANTHROPIC_API_KEY` 后，从终端启动 Alveary。
+
+所有数据都保存在本机的应用数据目录里：蜂巢在 `hives.json`，审计记录在 `audit.jsonl`。
 
 ## 蜂巢里有什么
 
@@ -56,14 +76,14 @@ npm run dev
 
 ## 支持的代理
 
-计划通过四种方式接入，上层使用同一套事件和确认流程。
+四种接入方式使用同一套事件和确认流程。
 
-| 代理        | 接入方式                                                 |
-| ----------- | -------------------------------------------------------- |
-| Claude Code | Claude Agent SDK                                         |
-| Codex       | `codex app-server`                                       |
-| Pi          | RPC 模式                                                 |
-| 其他代理    | [Agent Client Protocol](https://agentclientprotocol.com) |
+| 代理        | 接入方式                                                 | 状态     |
+| ----------- | -------------------------------------------------------- | -------- |
+| Claude Code | Claude Agent SDK                                         | 可以使用 |
+| Codex       | `codex app-server`                                       | 计划中   |
+| Pi          | RPC 模式                                                 | 计划中   |
+| 其他代理    | [Agent Client Protocol](https://agentclientprotocol.com) | 计划中   |
 
 ## 参与开发
 

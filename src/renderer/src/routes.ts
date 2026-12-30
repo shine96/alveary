@@ -15,4 +15,8 @@ export const SETTINGS_VIEWS = [
   { id: 'appearance', en: 'Appearance', zh: '外观' },
 ] as const;
 
-export type ViewId = (typeof HIVE_VIEWS)[number]['id'] | (typeof SETTINGS_VIEWS)[number]['id'];
+export type HiveViewId = (typeof HIVE_VIEWS)[number]['id'];
+export type ViewId = HiveViewId | (typeof SETTINGS_VIEWS)[number]['id'];
+
+/** 打开某一页，可以顺便选中其中一项。 */
+export type Navigate = (view: ViewId, itemId?: string) => void;
