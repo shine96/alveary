@@ -12,9 +12,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: mac-arm64, os: macos-latest }
-          - { name: mac-x64, os: macos-15-intel }
-          - { name: win-x64, os: windows-latest }
+          # Apple 芯片的构建机器经常排不到，所以在 Intel 机器上交叉打包。
+          - { name: mac-arm64, os: macos-15-intel, arch: arm64 }
+          - { name: mac-x64, os: macos-15-intel, arch: x64 }
+          - { name: win-x64, os: windows-latest, arch: x64 }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -31,7 +32,11 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').releaseVersion")"
       - run: npm ci
       - run: npm run check
-      - run: npm run package
+      - run: npm run build
+      - name: Install the dependencies of the target architecture
+        if: matrix.name == 'mac-arm64'
+        run: npm ci --ignore-scripts --cpu=arm64
+      - run: npx electron-builder --config electron-builder.config.mjs --publish never --${{ matrix.arch }}
       - run: node scripts/smoke.mjs
         timeout-minutes: 3
       - uses: actions/upload-artifact@v7
