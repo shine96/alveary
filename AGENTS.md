@@ -9,15 +9,15 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - **Bot（Bee）是工作角色**，例如“合规审查”，不是聊天软件机器人。Bot 由某个代理驱动，但不等于那个代理。
 - 蜂巢术语固定，代码和界面都用这一套：
 
-| 术语     | 含义                   |
-| -------- | ---------------------- |
-| Hive     | 蜂巢，一个项目及其 Bot |
-| Bee      | 蜂巢里的一个 Bot       |
-| Waggle   | Bot 之间的通信         |
-| Comb     | 共享记忆库             |
-| Quorum   | 决策共识               |
-| Propolis | 权限与审计             |
-| Honey    | 产出                   |
+| 术语     | 含义                             |
+| -------- | -------------------------------- |
+| Hive     | 一个项目及其 Bot，界面上叫“项目” |
+| Bee      | 项目里的一个 Bot                 |
+| Waggle   | Bot 之间的通信                   |
+| Comb     | 共享记忆库                       |
+| Quorum   | 决策共识                         |
+| Propolis | 权限与审计                       |
+| Honey    | 产出                             |
 
 ## 命令
 
@@ -47,6 +47,14 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 修改持久化结构时要兼容旧的 `hives.json`。读不懂的文件会改名保留，不会被覆盖。
 - 权限档位的安全底线在 `src/shared/rules.ts`，主进程会再校验一次。
 - 项目文件夹只接受用户在系统对话框里选过的路径。
+
+## 多个 Bot 协作
+
+- 界面上“蜂巢”只指蜂巢模式。数据和代码里的 `Hive` 是项目，界面一律写“项目”。
+- 编排模式和蜂巢模式的逻辑在 `src/main/sessions/team.ts`，不依赖具体代理。Bot 之间只通过 `TeamTool` 协作（`assign`、`claim`、`board`、`tell`），由各驱动翻译成代理能调用的工具。
+- 对话按 `threadId` 区分：项目 id 是团队对话，Bot id 是单独对话。一个 Bot 同一时间只在一个对话里执行。
+- 每轮都重新生成 Bot 的说明，所以 Claude Code 驱动用 `snapshot: false`。去掉它，中途改职责、记忆或模式就不起作用。
+- skill 由 `src/main/sessions/skills.ts` 读取并放进提示词，不启用代理自己的 skill 机制。
 
 ## 接入代理
 
@@ -83,6 +91,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 ## 界面
 
+- 左侧只有“项目”和“Bot”两块，底部是设置。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。
 - 三套主题：`paper` 暖白纸感（默认）、`cool` 冷灰、`dark` 深色。色值只写在 `src/renderer/src/styles/tokens.css`，新界面要在三套主题下都看过。
 - 颜色有固定含义：蜂蜜金是执行中，陶土色（冷灰主题里是蓝色）是等用户处理，蜡色是空闲。不要只靠颜色表达状态，必须配文字。
 - 品牌色：Honey `#D99A2B`、Honey Deep `#B9771A`、Honey Soft `#F3DDB0`、Wax `#EFE4CF`、Ink `#2B2118`、Paper `#F7F1E6`。

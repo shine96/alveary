@@ -1,6 +1,13 @@
 import { createRequire } from 'node:module';
-import { type HookCallback, query } from '@anthropic-ai/claude-agent-sdk';
-import type { AgentDriver, ToolRequest, TurnOptions } from './driver';
+import {
+  createSdkMcpServer,
+  type HookCallback,
+  query,
+  type SDKUserMessage,
+  tool,
+} from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import type { AgentDriver, TeamTool, ToolRequest, TurnOptions } from './driver';
 
 /** 只开放能翻译成 ToolRequest 的工具。增加工具时要同时改 `toRequest`。 */
 const TOOLS = [
@@ -25,6 +32,9 @@ function bundledExecutable(): string | undefined {
   const unpacked = path.replace('app.asar', 'app.asar.unpacked');
   return unpacked === path ? undefined : unpacked;
 }
+
+/** 协作工具所在的 MCP 服务器。只有我们自己注册的工具会带这个前缀。 */
+const TEAM_PREFIX = 'mcp__team__';
 
 export function toRequest(callId: string, tool: string, raw: unknown): ToolRequest {
   const input = (raw ?? {}) as Record<string, unknown>;
@@ -69,6 +79,7 @@ export function toRequest(callId: string, tool: string, raw: unknown): ToolReque
     case 'TodoWrite':
       return { callId, kind: 'internal', summary: '更新待办' };
     default:
+      if (tool.startsWith(TEAM_PREFIX)) return { callId, kind: 'internal', summary: '团队协作' };
       return { callId, kind: 'other', summary: `使用工具 ${tool}` };
   }
 }
@@ -81,6 +92,48 @@ function environment(gatewayUrl: string | undefined): Record<string, string | un
     // magpie 在本机接受任意值。清掉真实密钥，别把它发给网关。
     ANTHROPIC_AUTH_TOKEN: 'magpie',
     ANTHROPIC_API_KEY: undefined,
+  };
+}
+
+function teamServer(tools: TeamTool[]) {
+  return createSdkMcpServer({
+    name: 'team',
+    tools: tools.map(({ name, description, input, run }) => {
+      const shape = Object.fromEntries(
+        Object.entries(input).map(([key, text]) => [key, z.string().describe(text)]),
+      );
+      return tool(
+        name,
+        description,
+        shape,
+        async (values) => ({ content: [{ type: 'text', text: await run(values) }] }),
+        {
+          // 不延后加载，否则模型要先搜索才看得到。
+          alwaysLoad: true,
+          // 协作工具本身不改任何东西。不标的话，同时派出的几件工作会一件件排队做。
+          annotations: { readOnlyHint: true },
+        },
+      );
+    }),
+  });
+}
+
+function userMessage({ prompt, images }: TurnOptions): SDKUserMessage {
+  // 开头的斜杠会被 Claude Code 当成内置命令。
+  const text = prompt.startsWith('/') ? `用户说：${prompt}` : prompt;
+  return {
+    type: 'user',
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        ...images.map(({ mediaType, data }) => ({
+          type: 'image' as const,
+          source: { type: 'base64' as const, media_type: mediaType, data },
+        })),
+        { type: 'text', text },
+      ],
+    },
   };
 }
 
@@ -102,16 +155,23 @@ export const claudeCodeDriver: AgentDriver = {
         hookSpecificOutput: {
           hookEventName: 'PreToolUse',
           permissionDecision: verdict,
-          ...(verdict === 'deny' ? { permissionDecisionReason: '蜂巢的规则禁止这个操作' } : {}),
+          ...(verdict === 'deny' ? { permissionDecisionReason: '项目的规则禁止这个操作' } : {}),
         },
       };
     };
+
+    // 确认操作和协作工具都要靠输入流回话，所以拿到结果之前不能让它结束。
+    const finished = Promise.withResolvers<void>();
+    async function* input() {
+      yield userMessage(options);
+      await finished.promise;
+    }
 
     const names = new Set<string>();
     try {
       const executable = bundledExecutable();
       const messages = query({
-        prompt: options.prompt,
+        prompt: input(),
         options: {
           cwd: options.cwd,
           abortController,
@@ -119,9 +179,17 @@ export const claudeCodeDriver: AgentDriver = {
           env: environment(options.gatewayUrl),
           tools: TOOLS,
           permissionMode: 'default',
-          // 不读取用户和项目的 Claude 设置：里面的放行规则和 hooks 会绕过蜂巢规则。
+          // 不读取用户和项目的 Claude 设置：里面的放行规则和 hooks 会绕过项目规则。
           settingSources: [],
-          systemPrompt: { type: 'preset', preset: 'claude_code', append: options.instructions },
+          systemPrompt: {
+            type: 'preset',
+            preset: 'claude_code',
+            append: options.instructions,
+            // 默认会一直沿用对话开始时的说明，中途改职责、记忆或协作模式就不起作用。
+            snapshot: false,
+          },
+          ...(options.tools.length > 0 ? { mcpServers: { team: teamServer(options.tools) } } : {}),
+          ...(options.effort ? { effort: options.effort } : {}),
           ...(options.model ? { model: options.model } : {}),
           ...(options.resume ? { resume: options.resume } : {}),
           hooks: { PreToolUse: [{ hooks: [beforeTool] }] },
@@ -140,7 +208,8 @@ export const claudeCodeDriver: AgentDriver = {
           for (const block of message.message.content) {
             if (block.type === 'text' && block.text.trim())
               yield { type: 'text', text: block.text };
-            if (block.type === 'tool_use') {
+            // 协作工具由会话层显示成 Bot 之间的消息。
+            if (block.type === 'tool_use' && !block.name.startsWith(TEAM_PREFIX)) {
               names.add(block.id);
               const { summary } = toRequest(block.id, block.name, block.input);
               yield { type: 'tool-start', callId: block.id, summary };
@@ -152,13 +221,16 @@ export const claudeCodeDriver: AgentDriver = {
               yield { type: 'tool-end', callId: block.tool_use_id, ok: !block.is_error };
             }
           }
-        } else if (message.type === 'result' && message.is_error) {
+        } else if (message.type === 'result') {
+          finished.resolve();
+          if (!message.is_error) continue;
           throw new Error(
             message.subtype === 'success' ? message.result : message.errors.join('\n'),
           );
         }
       }
     } finally {
+      finished.resolve();
       options.signal.removeEventListener('abort', abort);
       abortController.abort();
     }

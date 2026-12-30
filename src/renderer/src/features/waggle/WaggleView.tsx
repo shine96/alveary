@@ -108,7 +108,7 @@ export function WaggleView({ hive, dispatch, navigate, initialId }: WaggleViewPr
         </div>
         <form className="composer" onSubmit={send}>
           <select aria-label="发给谁" value={to} onChange={(event) => setTo(event.target.value)}>
-            <option value="hive">整个蜂巢</option>
+            <option value="hive">整个项目</option>
             {hive.bees.map((bee) => (
               <option key={bee.id} value={bee.id}>
                 {bee.name}
@@ -154,7 +154,7 @@ export function WaggleView({ hive, dispatch, navigate, initialId }: WaggleViewPr
             </button>
           )}
           {hive.bees.some((bee) => bee.id === current.from) && (
-            <button type="button" className="button" onClick={() => navigate('bees', current.from)}>
+            <button type="button" className="button" onClick={() => navigate('bee', current.from)}>
               查看 {nameOf(hive, current.from)}
             </button>
           )}

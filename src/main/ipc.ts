@@ -7,6 +7,7 @@ import { type AuditLog, toCsv } from './hives/audit-log';
 import type { HiveStore } from './hives/store';
 import { getMagpieStatus } from './magpie/client';
 import type { SessionManager } from './sessions/manager';
+import { listSkills } from './sessions/skills';
 import type { SettingsStore } from './settings-store';
 import type { Updater } from './updates/updater';
 
@@ -73,16 +74,17 @@ export function registerIpc({
   });
 
   handle(IPC.listSessions, (hiveId) => sessions.list(String(hiveId)));
-  handle(IPC.sendPrompt, (input) => {
-    const { hiveId, beeId, text } = (input ?? {}) as Record<string, unknown>;
-    return sessions.send(String(hiveId), String(beeId), typeof text === 'string' ? text : '');
+  handle(IPC.listSkills, (hiveId) => {
+    const folder = findHive(hiveId)?.folder;
+    return folder ? listSkills(folder) : [];
   });
+  handle(IPC.sendPrompt, (input) => sessions.send(input));
   handle(IPC.answerApproval, (input) => {
     const { approvalId, allow } = (input ?? {}) as Record<string, unknown>;
     // 只有明确的 true 才算同意。
     sessions.answer(String(approvalId), allow === true);
   });
-  handle(IPC.stopSession, (beeId) => sessions.stop(String(beeId)));
+  handle(IPC.stopSession, (threadId) => sessions.stop(String(threadId)));
 
   handle(IPC.listAudit, (hiveId) => audit.list(String(hiveId)));
   handle(IPC.exportAudit, async (hiveId, window) => {

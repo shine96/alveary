@@ -107,7 +107,7 @@ const click = (text) =>
 try {
   launch();
   await until('旧版本启动', shows('Alveary 0.0.0000'), 40);
-  await click('Updates');
+  await click('Alveary 0.0.0000');
   await until('自动下载并准备好新版本', shows('重启并更新'), 90);
   await click('重启并更新');
   await until('应用换成了新版本', async () => digest(installedAsar) === digest(builtAsar), 90);

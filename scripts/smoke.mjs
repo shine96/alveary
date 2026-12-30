@@ -48,11 +48,11 @@ child.on('error', (error) => {
 });
 
 let text = '';
-for (let attempt = 0; attempt < 80 && !text.includes('还没有蜂巢'); attempt += 1) {
+for (let attempt = 0; attempt < 80 && !text.includes('还没有项目'); attempt += 1) {
   await new Promise((resolve) => setTimeout(resolve, 500));
   text = await evaluate(PORT, 'document.body.innerText').catch(() => '');
 }
 child.kill();
-if (!text.includes('还没有蜂巢')) throw new Error(`界面没有显示出来：${text.slice(0, 300)}`);
+if (!text.includes('还没有项目')) throw new Error(`界面没有显示出来：${text.slice(0, 300)}`);
 console.log('界面正常');
 process.exit(0);

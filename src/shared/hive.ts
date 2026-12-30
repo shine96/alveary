@@ -106,6 +106,10 @@ const hive = z.object({
   folder: z.string().optional(),
   sample: z.boolean(),
   paused: z.boolean(),
+  /** 旧数据没有这两项。 */
+  mode: z.enum(['orchestrate', 'hive']).default('orchestrate'),
+  /** 编排模式的负责人，用 `leadOf` 读取。 */
+  leadId: id.optional(),
   at: timestamp,
   bees: z.array(bee),
   waggle: z.array(message),
@@ -141,6 +145,12 @@ export const hiveAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('hive.update'), ...on, name: line(60), goal: paragraph(1000) }),
   z.object({ type: z.literal('hive.remove'), ...on }),
   z.object({ type: z.literal('hive.setPaused'), ...on, paused: z.boolean() }),
+  z.object({
+    type: z.literal('hive.setMode'),
+    ...on,
+    mode: z.enum(['orchestrate', 'hive']),
+  }),
+  z.object({ type: z.literal('hive.setLead'), ...on, beeId: id }),
   z.object({ type: z.literal('bee.add'), ...on, profile: z.object(beeProfile) }),
   z.object({ type: z.literal('bee.update'), ...on, beeId: id, profile: z.object(beeProfile) }),
   z.object({ type: z.literal('bee.remove'), ...on, beeId: id }),

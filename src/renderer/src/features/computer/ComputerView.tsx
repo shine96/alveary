@@ -61,7 +61,7 @@ export function ComputerView({ hives }: { hives: Hive[] }) {
       <section>
         <h2>项目文件夹</h2>
         {folders.length === 0 ? (
-          <p className="muted">还没有蜂巢使用项目文件夹。</p>
+          <p className="muted">还没有项目使用文件夹。</p>
         ) : (
           <div className="rules">
             {folders.map((hive) => (

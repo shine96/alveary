@@ -1,24 +1,72 @@
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
+export type ImageType = (typeof IMAGE_TYPES)[number];
+export const MAX_IMAGES = 6;
+
+export interface ImageInput {
+  mediaType: ImageType;
+  /** base64，不带 `data:` 前缀。 */
+  data: string;
+  /** 对话里显示的缩略图，是 data URL。原图不留在会话里，否则每次更新都要重传。 */
+  thumbnail: string;
+}
+
+export interface Skill {
+  /** `来源:名称`。界面只拿到它，不接触文件路径。 */
+  id: string;
+  name: string;
+  description: string;
+  source: 'project' | 'user';
+}
+
+export interface PromptInput {
+  hiveId: string;
+  /** 项目的 id 表示交给整个团队，Bot 的 id 表示单独和它说。 */
+  threadId: string;
+  text: string;
+  skillId?: string;
+  images: ImageInput[];
+  /** 省略时每个 Bot 用自己设置的模型。 */
+  model?: string;
+  effort?: Effort;
+}
+
 export type SessionItem =
-  | { id: string; kind: 'user' | 'agent' | 'error'; text: string }
+  | { id: string; kind: 'user'; text: string; skill?: string; thumbnails: string[] }
+  | { id: string; kind: 'agent'; beeId: string; text: string }
+  | { id: string; kind: 'error'; beeId: string; text: string }
+  /** Bot 之间派活、认领或传话。`to` 是 Bot 的 id，或 `hive`。 */
+  | {
+      id: string;
+      kind: 'team';
+      beeId: string;
+      to: string;
+      act: 'assign' | 'claim' | 'tell';
+      text: string;
+    }
   | {
       id: string;
       kind: 'tool';
+      beeId: string;
       summary: string;
       state: 'running' | 'done' | 'failed' | 'denied';
     }
   | {
       id: string;
       kind: 'approval';
+      beeId: string;
       summary: string;
       /** 触发询问的规则，给用户看的名字。 */
       rule: string;
       state: 'pending' | 'allowed' | 'denied';
     };
 
-/** 你和一个 Bot 的对话。目前只保存在内存里。 */
+/** 你和一个项目团队，或和一个 Bot 的对话。目前只保存在内存里。 */
 export interface Session {
   hiveId: string;
-  beeId: string;
+  threadId: string;
   running: boolean;
   items: SessionItem[];
 }

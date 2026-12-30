@@ -52,7 +52,7 @@ export function PropolisView({ hive, dispatch }: PropolisViewProps) {
       )}
       <section>
         <h2>哪些事要先问你</h2>
-        <p className="muted small">对这个蜂巢里的所有 Bot 生效。</p>
+        <p className="muted small">对这个项目里的所有 Bot 生效。</p>
         <div className="rules">
           {RULE_IDS.map((rule) => (
             <div key={rule} className="rule">
@@ -76,7 +76,7 @@ export function PropolisView({ hive, dispatch }: PropolisViewProps) {
         <div className="page-header">
           <div>
             <h2>审计记录</h2>
-            <p className="muted small">保存在这台电脑上，删除蜂巢后仍然保留。</p>
+            <p className="muted small">保存在这台电脑上，删除项目后仍然保留。</p>
           </div>
           <button
             type="button"

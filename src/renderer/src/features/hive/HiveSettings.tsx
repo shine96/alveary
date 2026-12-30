@@ -21,7 +21,7 @@ export function HiveSettings({ hive, dispatch, onClose }: HiveSettingsProps) {
       <Modal
         key="remove"
         title={`删除“${hive.name}”？`}
-        submitLabel="删除蜂巢"
+        submitLabel="删除项目"
         danger
         onSubmit={async () => (await dispatch({ type: 'hive.remove', ...target })) !== null}
         onClose={() => setRemoving(false)}
@@ -38,7 +38,7 @@ export function HiveSettings({ hive, dispatch, onClose }: HiveSettingsProps) {
   return (
     <Modal
       key="edit"
-      title="蜂巢设置"
+      title="项目设置"
       submitLabel="保存"
       onSubmit={async () =>
         (await dispatch({ type: 'hive.update', ...target, name, goal })) !== null
@@ -62,7 +62,7 @@ export function HiveSettings({ hive, dispatch, onClose }: HiveSettingsProps) {
         />
       </Field>
       <button type="button" className="link error" onClick={() => setRemoving(true)}>
-        删除这个蜂巢
+        删除这个项目
       </button>
     </Modal>
   );

@@ -1,4 +1,5 @@
 import type { RuntimeTransport } from '@shared/agents';
+import type { Effort, ImageInput } from '@shared/session';
 
 /** 代理想做的一件事，已经从各家的工具格式翻译过来。 */
 export interface ToolRequest {
@@ -20,8 +21,21 @@ export type AgentEvent =
 
 export type Verdict = 'allow' | 'ask' | 'deny';
 
+/** Alveary 提供给 Bot 的协作工具，只在应用内部起作用，不需要用户批准。 */
+export interface TeamTool {
+  name: string;
+  description: string;
+  /** 参数名和说明，值都是字符串。 */
+  input: Record<string, string>;
+  run(input: Record<string, unknown>): Promise<string>;
+}
+
 export interface TurnOptions {
   prompt: string;
+  images: ImageInput[];
+  tools: TeamTool[];
+  /** 思考程度。省略时用模型的默认值，模型不支持时由代理忽略。 */
+  effort?: Effort;
   cwd: string;
   /** Bot 的角色、职责和它能用的记忆。 */
   instructions: string;

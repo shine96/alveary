@@ -1,7 +1,7 @@
-export const HIVE_VIEWS = [
+/** 项目页顶部的标签。 */
+export const PROJECT_VIEWS = [
+  { id: 'chat', en: 'Chat', zh: '对话' },
   { id: 'overview', en: 'Overview', zh: '总览' },
-  { id: 'bees', en: 'Bees', zh: 'Bot' },
-  { id: 'sessions', en: 'Sessions', zh: '会话' },
   { id: 'waggle', en: 'Waggle', zh: '通信' },
   { id: 'comb', en: 'Comb', zh: '记忆库' },
   { id: 'quorum', en: 'Quorum', zh: '共识' },
@@ -16,8 +16,14 @@ export const SETTINGS_VIEWS = [
   { id: 'updates', en: 'Updates', zh: '更新' },
 ] as const;
 
-export type HiveViewId = (typeof HIVE_VIEWS)[number]['id'];
-export type ViewId = HiveViewId | (typeof SETTINGS_VIEWS)[number]['id'];
+export type ProjectViewId = (typeof PROJECT_VIEWS)[number]['id'];
+export type SettingsViewId = (typeof SETTINGS_VIEWS)[number]['id'];
+/** `bee` 是和一个 Bot 单独对话的页面。 */
+export type ViewId = ProjectViewId | SettingsViewId | 'bee';
+
+export function isSettingsView(view: ViewId): view is SettingsViewId {
+  return SETTINGS_VIEWS.some((candidate) => candidate.id === view);
+}
 
 /** 打开某一页，可以顺便选中其中一项。 */
 export type Navigate = (view: ViewId, itemId?: string) => void;

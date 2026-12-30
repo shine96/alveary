@@ -14,7 +14,7 @@ describe('search', () => {
 
   it('finds items across groups and ignores case', () => {
     expect(search(hive, 'GUARD')).toContainEqual(
-      expect.objectContaining({ group: 'Bot', view: 'bees', itemId: 'guard-01' }),
+      expect.objectContaining({ group: 'Bot', view: 'bee', itemId: 'guard-01' }),
     );
     expect(search(hive, '方案 A').map((result) => result.group)).toEqual(
       expect.arrayContaining(['记忆', '决策']),

@@ -1,6 +1,6 @@
 import type { Hive } from '@shared/hive';
 import { nameOf } from '../../format';
-import { HIVE_VIEWS, SETTINGS_VIEWS, type ViewId } from '../../routes';
+import { PROJECT_VIEWS, SETTINGS_VIEWS, type ViewId } from '../../routes';
 
 /** 空格分开的每个词都要出现，不分大小写。 */
 export function matches(query: string, ...fields: string[]): boolean {
@@ -24,7 +24,7 @@ const PER_GROUP = 5;
 
 /** 没输入内容时只列页面。 */
 export function search(hive: Hive | undefined, query: string): SearchResult[] {
-  const pages: SearchResult[] = [...HIVE_VIEWS, ...SETTINGS_VIEWS].map((view) => ({
+  const pages: SearchResult[] = [...PROJECT_VIEWS, ...SETTINGS_VIEWS].map((view) => ({
     key: view.id,
     group: '页面',
     title: view.en,
@@ -43,7 +43,7 @@ export function search(hive: Hive | undefined, query: string): SearchResult[] {
   });
   const groups: SearchResult[][] = [
     pages,
-    hive?.bees.map((bee) => item('bees', 'Bot', bee.id, bee.name, bee.role)) ?? [],
+    hive?.bees.map((bee) => item('bee', 'Bot', bee.id, bee.name, bee.role)) ?? [],
     hive?.memories.map((memory) => item('comb', '记忆', memory.id, memory.title, memory.body)) ??
       [],
     hive?.decisions.map((decision) =>

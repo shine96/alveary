@@ -1,35 +1,24 @@
 import type { Hive } from '@shared/hive';
 import { decisionStatus, isAsking } from '@shared/quorum';
-import { HIVE_VIEWS, type Navigate, SETTINGS_VIEWS, type ViewId } from '../routes';
+import { statusLabel } from '../features/hive/status';
+import type { Navigate, ViewId } from '../routes';
+import { isSettingsView } from '../routes';
+import { BeeGlyph } from './BeeGlyph';
 
 interface SidebarProps {
   view: ViewId;
+  itemId: string | undefined;
   hives: Hive[];
   hive: Hive | undefined;
   onNavigate: Navigate;
   onOpenHive(hiveId: string): void;
   onCreateHive(): void;
-}
-
-interface Count {
-  value: number;
-  asking?: boolean;
-}
-
-function countsOf(hive: Hive): Partial<Record<ViewId, Count>> {
-  return {
-    bees: { value: hive.bees.length },
-    waggle: { value: hive.waggle.length },
-    comb: { value: hive.memories.length },
-    quorum: {
-      value: hive.decisions.filter((decision) => decisionStatus(decision) === 'waiting').length,
-      asking: true,
-    },
-  };
+  onAddBee(): void;
 }
 
 function hiveState(hive: Hive): { className: string; label: string } {
   const asking =
+    hive.bees.some((bee) => bee.status === 'waiting') ||
     hive.waggle.some((message) => isAsking(message, hive.decisions)) ||
     hive.decisions.some((decision) => decisionStatus(decision) === 'waiting');
   if (asking) return { className: 'dot dot-waiting', label: '等你处理' };
@@ -39,65 +28,90 @@ function hiveState(hive: Hive): { className: string; label: string } {
     : { className: 'dot', label: '空闲' };
 }
 
-export function Sidebar({ view, hives, hive, onNavigate, onOpenHive, onCreateHive }: SidebarProps) {
-  const counts = hive ? countsOf(hive) : {};
+export function Sidebar({
+  view,
+  itemId,
+  hives,
+  hive,
+  onNavigate,
+  onOpenHive,
+  onCreateHive,
+  onAddBee,
+}: SidebarProps) {
+  const inSettings = isSettingsView(view);
   return (
     <aside className="sidebar">
-      <nav aria-label="蜂巢">
+      <nav className="sidebar-block" aria-label="项目">
         <div className="nav-heading">
-          <h2 className="nav-title">Hives 蜂巢</h2>
-          <button type="button" className="nav-add" onClick={onCreateHive} aria-label="新建蜂巢">
+          <h2 className="nav-title">项目</h2>
+          <button type="button" className="nav-add" onClick={onCreateHive} aria-label="新建项目">
             +
           </button>
         </div>
+        {hives.length === 0 && <p className="muted small nav-empty">还没有项目。</p>}
         {hives.map((candidate) => {
           const state = hiveState(candidate);
+          const open = candidate === hive;
           return (
             <button
               key={candidate.id}
               type="button"
-              className="nav-item nav-hive"
-              aria-current={candidate.id === hive?.id ? 'true' : undefined}
+              className={open ? 'nav-item nav-open' : 'nav-item'}
+              aria-current={open && view !== 'bee' && !inSettings ? 'page' : undefined}
               onClick={() => onOpenHive(candidate.id)}
             >
               <span className={state.className} role="img" aria-label={state.label} />
               <span className="nav-name ellipsis">{candidate.name}</span>
-              <span className="muted small push">{candidate.bees.length}</span>
+              <span className="muted small push nowrap">{candidate.bees.length} 个 Bot</span>
             </button>
           );
         })}
       </nav>
-      {[
-        { title: '蜂巢视图', views: HIVE_VIEWS },
-        { title: '设置', views: SETTINGS_VIEWS },
-      ].map((group) => (
-        <nav key={group.title} aria-label={group.title}>
-          <h2 className="nav-title">{group.title}</h2>
-          {group.views.map((item) => {
-            const count = counts[item.id];
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="nav-item"
-                aria-current={item.id === view ? 'page' : undefined}
-                onClick={() => onNavigate(item.id)}
-              >
-                <span className="nav-name">{item.en}</span>
-                <span className="muted small">{item.zh}</span>
-                {!!count?.value && (
-                  <span className={`tag push ${count.asking ? 'tag-ask' : 'tag-quiet'}`}>
-                    {count.value}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+      {hive && (
+        <nav className="sidebar-block" aria-label={`${hive.name} 的 Bot`}>
+          <div className="nav-heading">
+            <h2 className="nav-title">Bot</h2>
+            <button type="button" className="nav-add" onClick={onAddBee} aria-label="添加 Bot">
+              +
+            </button>
+          </div>
+          {hive.bees.length === 0 && <p className="muted small nav-empty">这个项目还没有 Bot。</p>}
+          {hive.bees.map((bee) => (
+            <button
+              key={bee.id}
+              type="button"
+              className="nav-item nav-bee"
+              aria-current={view === 'bee' && itemId === bee.id ? 'page' : undefined}
+              title={bee.activity}
+              onClick={() => onNavigate('bee', bee.id)}
+            >
+              <BeeGlyph icon={bee.icon} />
+              <span className="row-main">
+                <span className="nav-name ellipsis">{bee.name}</span>
+                <span className="muted small ellipsis">{bee.role}</span>
+              </span>
+              {bee.status !== 'idle' && (
+                <span className={bee.status === 'waiting' ? 'tag tag-ask' : 'tag'}>
+                  {statusLabel(hive, bee)}
+                </span>
+              )}
+            </button>
+          ))}
         </nav>
-      ))}
-      <div className="slogan">
-        <em lang="en">Many minds, one hive.</em>
-        <span className="muted small">万智一巢，酿事成蜜。</span>
+      )}
+      <div className="sidebar-foot">
+        <button
+          type="button"
+          className="nav-item"
+          aria-current={inSettings ? 'page' : undefined}
+          onClick={() => onNavigate('agents')}
+        >
+          <span className="nav-name">设置</span>
+        </button>
+        <div className="slogan">
+          <em lang="en">Many minds, one hive.</em>
+          <span className="muted small">万智一巢，酿事成蜜。</span>
+        </div>
       </div>
     </aside>
   );

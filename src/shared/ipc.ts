@@ -3,7 +3,7 @@ import type { AuditEntry } from './audit';
 import type { ComputerPermissions, PrivacyPane } from './computer';
 import type { Hive, HiveAction } from './hive';
 import type { MagpieStatus } from './magpie';
-import type { Session } from './session';
+import type { PromptInput, Session, Skill } from './session';
 import type { Settings } from './settings';
 import type { UpdateState } from './update';
 
@@ -19,6 +19,7 @@ export const IPC = {
   listAudit: 'audit:list',
   exportAudit: 'audit:export',
   listSessions: 'sessions:list',
+  listSkills: 'sessions:skills',
   sendPrompt: 'sessions:send',
   answerApproval: 'sessions:answer',
   stopSession: 'sessions:stop',
@@ -64,10 +65,12 @@ export interface AlvearyApi {
   /** 返回是否真的保存了文件。 */
   exportAudit(hiveId: string): Promise<boolean>;
   listSessions(hiveId: string): Promise<Session[]>;
+  /** 项目文件夹和用户主目录里的 skill。 */
+  listSkills(hiveId: string): Promise<Skill[]>;
   /** 返回 `null` 表示已经开始，否则是没能开始的原因。 */
-  sendPrompt(hiveId: string, beeId: string, text: string): Promise<string | null>;
+  sendPrompt(input: PromptInput): Promise<string | null>;
   answerApproval(approvalId: string, allow: boolean): Promise<void>;
-  stopSession(beeId: string): Promise<void>;
+  stopSession(threadId: string): Promise<void>;
   /** 返回取消订阅的函数。 */
   onHivesChanged(listener: (hives: Hive[]) => void): () => void;
   onSessionChanged(listener: (session: Session) => void): () => void;

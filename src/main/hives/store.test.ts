@@ -50,7 +50,7 @@ describe('HiveStore', () => {
     expect((await open()).snapshot).toEqual(store.snapshot);
     expect((await audit.list(hiveId)).map((entry) => entry.action)).toEqual([
       '添加 Bot“Scout”',
-      '创建蜂巢“H”',
+      '创建项目“H”',
     ]);
   });
 

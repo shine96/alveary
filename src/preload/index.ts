@@ -20,10 +20,11 @@ const api: AlvearyApi = {
   listAudit: (hiveId) => ipcRenderer.invoke(IPC.listAudit, hiveId),
   exportAudit: (hiveId) => ipcRenderer.invoke(IPC.exportAudit, hiveId),
   listSessions: (hiveId) => ipcRenderer.invoke(IPC.listSessions, hiveId),
-  sendPrompt: (hiveId, beeId, text) => ipcRenderer.invoke(IPC.sendPrompt, { hiveId, beeId, text }),
+  listSkills: (hiveId) => ipcRenderer.invoke(IPC.listSkills, hiveId),
+  sendPrompt: (input) => ipcRenderer.invoke(IPC.sendPrompt, input),
   answerApproval: (approvalId, allow) =>
     ipcRenderer.invoke(IPC.answerApproval, { approvalId, allow }),
-  stopSession: (beeId) => ipcRenderer.invoke(IPC.stopSession, beeId),
+  stopSession: (threadId) => ipcRenderer.invoke(IPC.stopSession, threadId),
   onHivesChanged: (listener) => subscribe(IPC_EVENT.hivesChanged, listener),
   onSessionChanged: (listener) => subscribe(IPC_EVENT.sessionChanged, listener),
   getUpdate: () => ipcRenderer.invoke(IPC.getUpdate),

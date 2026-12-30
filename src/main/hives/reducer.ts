@@ -1,5 +1,6 @@
 import type { Hive, HiveAction } from '@shared/hive';
 import { defaultRules, isLevelAllowed, LEVEL_LABEL, RULES } from '@shared/rules';
+import { TEAM_MODES } from '@shared/team';
 import { createSampleHive } from './sample';
 
 /** 可以直接给用户看的失败原因。 */
@@ -52,6 +53,7 @@ export function reduce(hives: Hive[], action: HiveAction, context: ReducerContex
         folder: action.folder,
         sample: false,
         paused: false,
+        mode: 'orchestrate',
         at: now,
         bees: [],
         waggle: [],
@@ -59,22 +61,22 @@ export function reduce(hives: Hive[], action: HiveAction, context: ReducerContex
         decisions: [],
         rules: defaultRules(),
       };
-      return { hives: [...hives, hive], hiveId: hive.id, audit: `创建蜂巢“${hive.name}”` };
+      return { hives: [...hives, hive], hiveId: hive.id, audit: `创建项目“${hive.name}”` };
     }
     case 'hive.createSample': {
       const hive = createSampleHive(context);
-      return { hives: [...hives, hive], hiveId: hive.id, audit: '添加示例蜂巢' };
+      return { hives: [...hives, hive], hiveId: hive.id, audit: '添加示例项目' };
     }
     case 'hive.remove': {
-      const hive = find(hives, action.hiveId, '个蜂巢');
+      const hive = find(hives, action.hiveId, '个项目');
       return {
         hives: hives.filter((candidate) => candidate !== hive),
         hiveId: hive.id,
-        audit: `删除蜂巢“${hive.name}”`,
+        audit: `删除项目“${hive.name}”`,
       };
     }
     default: {
-      const hive = find(hives, action.hiveId, '个蜂巢');
+      const hive = find(hives, action.hiveId, '个项目');
       const { change, audit } = reduceHive(hive, action, context);
       return { hives: replace(hives, hive.id, change), hiveId: hive.id, audit };
     }
@@ -90,13 +92,22 @@ function reduceHive(
     case 'hive.update':
       return {
         change: { name: action.name, goal: action.goal },
-        audit: `修改蜂巢信息，名称为“${action.name}”`,
+        audit: `修改项目信息，名称为“${action.name}”`,
       };
     case 'hive.setPaused':
       return {
         change: { paused: action.paused },
         audit: action.paused ? '停下所有 Bot' : '恢复所有 Bot',
       };
+    case 'hive.setMode':
+      return {
+        change: { mode: action.mode },
+        audit: `改用${TEAM_MODES[action.mode].label}`,
+      };
+    case 'hive.setLead': {
+      const lead = find(hive.bees, action.beeId, '个 Bot');
+      return { change: { leadId: lead.id }, audit: `让“${lead.name}”当负责人` };
+    }
 
     case 'bee.add':
     case 'bee.update': {

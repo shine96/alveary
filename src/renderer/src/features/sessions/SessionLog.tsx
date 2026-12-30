@@ -1,12 +1,39 @@
+import type { Hive } from '@shared/hive';
 import type { SessionItem } from '@shared/session';
 import { useEffect, useRef } from 'react';
+import { BeeGlyph } from '../../components/BeeGlyph';
+import { nameOf } from '../../format';
 
+const ACT = { assign: '派给', claim: '认领', tell: '告诉' };
 const TOOL_STATE = { running: '执行中', done: '完成', failed: '没成功', denied: '未执行' };
 
-function Item({ item }: { item: SessionItem }) {
+function Item({ hive, item }: { hive: Hive; item: SessionItem }) {
   switch (item.kind) {
     case 'user':
-      return <p className="bubble prose">{item.text}</p>;
+      return (
+        <div className="bubble">
+          {item.skill && <span className="tag">/{item.skill}</span>}
+          {item.thumbnails.length > 0 && (
+            <span className="attachments">
+              {item.thumbnails.map((thumbnail, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: 发出后不会再变。
+                <img key={index} src={thumbnail} alt={`第 ${index + 1} 张图片`} />
+              ))}
+            </span>
+          )}
+          {item.text && <p className="prose">{item.text}</p>}
+        </div>
+      );
+    case 'team':
+      return (
+        <div className="team-line">
+          <strong className="small">
+            {ACT[item.act]}
+            {item.act !== 'claim' && ` ${nameOf(hive, item.to)}`}
+          </strong>
+          <p className="prose">{item.text}</p>
+        </div>
+      );
     case 'agent':
       return <p className="prose">{item.text}</p>;
     case 'error':
@@ -60,7 +87,14 @@ function Item({ item }: { item: SessionItem }) {
   }
 }
 
-export function SessionLog({ items }: { items: SessionItem[] }) {
+interface SessionLogProps {
+  hive: Hive;
+  items: SessionItem[];
+  /** 多个 Bot 一起工作时，标出每一段是谁说的。 */
+  showNames: boolean;
+}
+
+export function SessionLog({ hive, items, showNames }: SessionLogProps) {
   const end = useRef<HTMLDivElement>(null);
   const count = items.length;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在新增内容时滚到底部。
@@ -70,9 +104,23 @@ export function SessionLog({ items }: { items: SessionItem[] }) {
 
   return (
     <div className="session-log">
-      {items.map((item) => (
-        <Item key={item.id} item={item} />
-      ))}
+      {items.map((item, index) => {
+        const speaker = item.kind === 'user' ? null : item.beeId;
+        const previous = items[index - 1];
+        const changed = !previous || previous.kind === 'user' || previous.beeId !== speaker;
+        const bee = hive.bees.find((candidate) => candidate.id === speaker);
+        return (
+          <div key={item.id} className="log-item">
+            {showNames && speaker && changed && (
+              <p className="speaker">
+                {bee && <BeeGlyph icon={bee.icon} />}
+                <strong>{nameOf(hive, speaker)}</strong>
+              </p>
+            )}
+            <Item hive={hive} item={item} />
+          </div>
+        );
+      })}
       <div ref={end} />
     </div>
   );

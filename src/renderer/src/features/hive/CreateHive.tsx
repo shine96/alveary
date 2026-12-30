@@ -34,7 +34,7 @@ export function CreateHive({ dispatch, onCreated, onClose }: CreateHiveProps) {
   }
 
   return (
-    <Modal title="新建蜂巢" submitLabel="新建蜂巢" onSubmit={create} onClose={onClose}>
+    <Modal title="新建项目" submitLabel="新建项目" onSubmit={create} onClose={onClose}>
       <div className="field">
         <span className="field-label">项目文件夹</span>
         <div className="folder">
@@ -47,7 +47,7 @@ export function CreateHive({ dispatch, onCreated, onClose }: CreateHiveProps) {
         </div>
         {missingFolder ? (
           <span className="error small" role="alert">
-            先选择项目文件夹，再新建蜂巢。
+            先选择项目文件夹，再新建项目。
           </span>
         ) : (
           <span className="muted small">Bot 会在这个文件夹里工作。</span>

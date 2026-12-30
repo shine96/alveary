@@ -1,45 +1,52 @@
+import type { Hive } from '@shared/hive';
 import type { Settings, Theme } from '@shared/settings';
 import { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Statusbar } from './components/Statusbar';
+import { Tabs } from './components/Tabs';
 import { Topbar } from './components/Topbar';
 import { AgentsView } from './features/agents/AgentsView';
-import { BeesView } from './features/bees/BeesView';
+import { BeeEditor } from './features/bees/BeeEditor';
+import { BeeHeader } from './features/bees/BeeHeader';
 import { CombView } from './features/comb/CombView';
 import { ComputerView } from './features/computer/ComputerView';
 import { CreateHive } from './features/hive/CreateHive';
 import { HiveView } from './features/hive/HiveView';
 import { NoHive } from './features/hive/NoHive';
+import { ProjectHeader } from './features/hive/ProjectHeader';
 import { ModelsView } from './features/models/ModelsView';
 import { PropolisView } from './features/propolis/PropolisView';
 import { QuorumView } from './features/quorum/QuorumView';
 import { SearchPalette } from './features/search/SearchPalette';
-import { SessionsView } from './features/sessions/SessionsView';
+import { ChatView } from './features/sessions/ChatView';
 import { AppearanceView } from './features/settings/AppearanceView';
 import { UpdatesView } from './features/settings/UpdatesView';
 import { WaggleView } from './features/waggle/WaggleView';
-import type { Navigate, ViewId } from './routes';
+import { isSettingsView, type Navigate, SETTINGS_VIEWS, type ViewId } from './routes';
 import { NoticeContext, useHives } from './useHives';
 import { useMagpie } from './useMagpie';
+import { useSessions } from './useSessions';
 import { useUpdate } from './useUpdate';
 
 export function App({ initialSettings }: { initialSettings: Settings }) {
-  const [place, setPlace] = useState<{ view: ViewId; itemId?: string }>({ view: 'overview' });
+  const [place, setPlace] = useState<{ view: ViewId; itemId?: string }>({ view: 'chat' });
   const [theme, setTheme] = useState(initialSettings.theme);
   const [autoUpdate, setAutoUpdate] = useState(initialSettings.autoUpdate);
   const [activeId, setActiveId] = useState(initialSettings.activeHiveId);
   const [creating, setCreating] = useState(false);
+  const [addingBee, setAddingBee] = useState(false);
   const [searching, setSearching] = useState(false);
   const { hives, dispatch, notice, dismissNotice } = useHives();
   const magpie = useMagpie();
   const update = useUpdate();
 
   const hive = hives?.find((candidate) => candidate.id === activeId) ?? hives?.[0];
+  const sessions = useSessions(hive?.id);
   const navigate: Navigate = (view, itemId) => setPlace({ view, ...(itemId ? { itemId } : {}) });
 
   const openHive = useCallback((hiveId: string) => {
     setActiveId(hiveId);
-    setPlace({ view: 'overview' });
+    setPlace({ view: 'chat' });
     void window.alveary.updateSettings({ activeHiveId: hiveId });
   }, []);
 
@@ -70,10 +77,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     if (hiveId) openHive(hiveId);
   }
 
-  function renderView() {
+  function renderSettings() {
     switch (place.view) {
-      case 'agents':
-        return <AgentsView />;
       case 'models':
         return <ModelsView status={magpie.status} onRefresh={magpie.refresh} />;
       case 'computer':
@@ -89,34 +94,91 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             onAutomaticChange={changeAutoUpdate}
           />
         );
+      default:
+        return <AgentsView />;
+    }
+  }
+
+  function renderProject(current: Hive) {
+    // key 让切换项目或跳到某一项时，页面从干净的状态开始。
+    const key = `${current.id}:${place.itemId ?? ''}`;
+    const props = { hive: current, dispatch, navigate, initialId: place.itemId };
+    switch (place.view) {
+      case 'overview':
+        return (
+          <HiveView
+            key={key}
+            hive={current}
+            navigate={navigate}
+            onAddBee={() => setAddingBee(true)}
+          />
+        );
+      case 'waggle':
+        return <WaggleView key={key} {...props} />;
+      case 'comb':
+        return <CombView key={key} {...props} />;
+      case 'quorum':
+        return <QuorumView key={key} {...props} />;
+      case 'propolis':
+        return <PropolisView key={key} {...props} />;
+      default:
+        return (
+          <ChatView
+            hive={current}
+            sessions={sessions}
+            magpie={magpie.status}
+            onAddBee={() => setAddingBee(true)}
+          />
+        );
+    }
+  }
+
+  function renderPane() {
+    if (isSettingsView(place.view)) {
+      return (
+        <div className="pane">
+          <header className="pane-header">
+            <h1>设置</h1>
+            <Tabs label="设置页面" tabs={SETTINGS_VIEWS} current={place.view} onSelect={navigate} />
+          </header>
+          <div className="pane-body">{renderSettings()}</div>
+        </div>
+      );
     }
     if (!hives) return <main className="page" aria-busy="true" />;
     if (!hive) return <NoHive onCreate={() => setCreating(true)} onOpenSample={openSample} />;
 
-    // key 让切换蜂巢或跳到某一项时，页面从干净的状态开始。
-    const props = {
-      key: `${hive.id}:${place.itemId ?? ''}`,
-      hive,
-      dispatch,
-      navigate,
-      initialId: place.itemId,
-    };
-    switch (place.view) {
-      case 'overview':
-        return <HiveView {...props} key={props.key} />;
-      case 'bees':
-        return <BeesView {...props} key={props.key} />;
-      case 'sessions':
-        return <SessionsView {...props} key={props.key} />;
-      case 'waggle':
-        return <WaggleView {...props} key={props.key} />;
-      case 'comb':
-        return <CombView {...props} key={props.key} />;
-      case 'quorum':
-        return <QuorumView {...props} key={props.key} />;
-      case 'propolis':
-        return <PropolisView {...props} key={props.key} />;
+    const bee = place.view === 'bee' ? hive.bees.find((one) => one.id === place.itemId) : undefined;
+    if (bee) {
+      return (
+        <div className="pane">
+          <BeeHeader key={bee.id} hive={hive} bee={bee} dispatch={dispatch} />
+          <div className="pane-body">
+            <ChatView
+              hive={hive}
+              bee={bee}
+              sessions={sessions}
+              magpie={magpie.status}
+              onAddBee={() => setAddingBee(true)}
+            />
+          </div>
+        </div>
+      );
     }
+    // Bot 被移除后，回到项目的对话。
+    const view = place.view === 'bee' ? 'chat' : place.view;
+    return (
+      <div className="pane">
+        <ProjectHeader
+          key={hive.id}
+          hive={hive}
+          view={view}
+          dispatch={dispatch}
+          navigate={navigate}
+        />
+        <div className="pane-body">{renderProject(hive)}</div>
+      </div>
+    );
   }
 
   return (
@@ -134,13 +196,15 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         <div className="app-body">
           <Sidebar
             view={place.view}
+            itemId={place.itemId}
             hives={hives ?? []}
             hive={hive}
             onNavigate={navigate}
             onOpenHive={openHive}
             onCreateHive={() => setCreating(true)}
+            onAddBee={() => setAddingBee(true)}
           />
-          {renderView()}
+          {renderPane()}
         </div>
         <Statusbar
           magpie={magpie.status}
@@ -150,6 +214,9 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
         />
         {creating && (
           <CreateHive dispatch={dispatch} onCreated={openHive} onClose={() => setCreating(false)} />
+        )}
+        {addingBee && hive && (
+          <BeeEditor hive={hive} dispatch={dispatch} onClose={() => setAddingBee(false)} />
         )}
         {searching && (
           <SearchPalette hive={hive} onNavigate={navigate} onClose={() => setSearching(false)} />

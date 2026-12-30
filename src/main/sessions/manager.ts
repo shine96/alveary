@@ -3,16 +3,42 @@ import { RUNTIMES, type RuntimeTransport } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
 import { MAGPIE_URL } from '@shared/magpie';
 import { RULES } from '@shared/rules';
-import type { Session, SessionItem } from '@shared/session';
-import type { AgentDriver, ToolRequest } from '../agents/driver';
+import type { PromptInput, Session, SessionItem } from '@shared/session';
+import type { AgentDriver, TeamTool, ToolRequest } from '../agents/driver';
 import type { AuditLog } from '../hives/audit-log';
 import type { HiveStore } from '../hives/store';
 import { judge, type Ruling } from './policy';
+import { promptInput } from './prompt-input';
+import { withSkill } from './skills';
+import { orchestrate, swarm, type TeamWork } from './team';
 
-interface LiveSession extends Session {
-  resume?: string;
-  abort?: AbortController;
+/** 一次“发送”引起的全部工作，可能有多个 Bot 参与。 */
+interface Run {
+  abort: AbortController;
+  beeIds: Set<string>;
+  folder: string;
+  input: PromptInput;
 }
+
+interface Thread extends Session {
+  /** 每个 Bot 在这个对话里各有一段自己的上下文。 */
+  resume: Map<string, string>;
+  run?: Run;
+}
+
+interface TurnContext {
+  thread: Thread;
+  run: Run;
+  beeId: string;
+  /** 这个 Bot 此刻在做的事，等用户确认完之后恢复显示。 */
+  activity: string;
+}
+
+type NewItem = SessionItem extends infer Item
+  ? Item extends SessionItem
+    ? Omit<Item, 'id'>
+    : never
+  : never;
 
 const RULE_NAME: Record<Exclude<Ruling['rule'], keyof typeof RULES>, string> = {
   'outside-project': '项目文件夹之外的文件',
@@ -26,7 +52,7 @@ function ruleName(rule: Ruling['rule']): string {
     : RULE_NAME[rule as keyof typeof RULE_NAME];
 }
 
-function instructionsFor(hive: Hive, bee: Bee): string {
+function instructionsFor(hive: Hive, bee: Bee, brief: string): string {
   const memories = hive.memories.filter(
     (memory) => memory.enabled && (memory.scope === 'hive' || memory.scope === bee.id),
   );
@@ -36,14 +62,15 @@ function instructionsFor(hive: Hive, bee: Bee): string {
     bee.instructions && `你的职责：${bee.instructions}`,
     memories.length > 0 &&
       `团队记忆：\n${memories.map((memory) => `- ${memory.title}${memory.body ? `：${memory.body}` : ''}`).join('\n')}`,
+    brief,
   ]
     .filter(Boolean)
     .join('\n\n');
 }
 
-/** 每个 Bot 一个会话。所有工具调用都在这里按蜂巢规则判断并记入审计。 */
+/** 项目和每个 Bot 各有一个对话。所有工具调用都在这里按项目规则判断并记入审计。 */
 export class SessionManager {
-  #sessions = new Map<string, LiveSession>();
+  #threads = new Map<string, Thread>();
   #approvals = new Map<string, (allow: boolean) => void>();
 
   constructor(
@@ -57,31 +84,62 @@ export class SessionManager {
   ) {}
 
   list(hiveId: string): Session[] {
-    return [...this.#sessions.values()]
-      .filter((session) => session.hiveId === hiveId)
-      .map(toPublic);
+    return [...this.#threads.values()].filter((thread) => thread.hiveId === hiveId).map(toPublic);
   }
 
   /** 返回 `null` 表示已经开始，否则是没能开始的原因。 */
-  send(hiveId: string, beeId: string, input: string): string | null {
-    const prompt = input.trim();
-    const { hive, bee } = this.#find(hiveId, beeId);
-    if (!hive || !bee) return '找不到这个 Bot';
-    if (!prompt) return '先写点内容再发送';
-    if (hive.sample || !hive.folder) return '示例蜂巢不能执行工作，请新建一个蜂巢';
-    if (hive.paused) return '蜂巢已暂停，先点“继续”';
-    const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
-    const driver = runtime?.ready ? this.drivers[runtime.transport] : undefined;
-    if (!driver) return `${runtime?.name ?? '这个代理'} 还没有接入，请先换成 Claude Code`;
+  async send(raw: unknown): Promise<string | null> {
+    const parsed = promptInput.safeParse(raw);
+    if (!parsed.success) return '内容太长，或者图片不符合要求（最多 6 张，每张不超过 5 MB）';
+    const input = parsed.data as PromptInput;
+    if (!input.text && !input.skillId && input.images.length === 0) return '先写点内容再发送';
 
-    let session = this.#sessions.get(beeId);
-    if (session?.running) return '它还在执行上一件事';
-    if (!session) {
-      session = { hiveId, beeId, running: false, items: [] };
-      this.#sessions.set(beeId, session);
+    let prompt = input.text;
+    let skill: string | undefined;
+    if (input.skillId) {
+      const folder = this.#hive(input.hiveId)?.folder;
+      const loaded = folder ? await withSkill(folder, input.skillId, input.text) : null;
+      if (!loaded) return '找不到这个 skill，它可能已经被删除';
+      prompt = loaded.prompt;
+      skill = loaded.name;
     }
-    session.items.push({ id: randomUUID(), kind: 'user', text: prompt });
-    void this.#run(session, driver, hive, bee, hive.folder, prompt);
+    // 从这里到开始执行之间不能有 await，否则两次发送可能同时通过检查。
+    const hive = this.#hive(input.hiveId);
+    if (!hive) return '找不到这个项目';
+    if (hive.sample || !hive.folder) return '示例项目不能执行工作，请新建一个项目';
+    if (hive.paused) return '项目已暂停，先点“继续”';
+    const forTeam = input.threadId === hive.id;
+    const bees = forTeam ? hive.bees : hive.bees.filter((bee) => bee.id === input.threadId);
+    if (bees.length === 0) return forTeam ? '先给项目添加一个 Bot' : '找不到这个 Bot';
+    const problem = this.#problemWith(bees);
+    if (problem) return problem;
+
+    let thread = this.#threads.get(input.threadId);
+    if (!thread) {
+      thread = {
+        hiveId: hive.id,
+        threadId: input.threadId,
+        running: false,
+        items: [],
+        resume: new Map(),
+      };
+      this.#threads.set(input.threadId, thread);
+    }
+    const run: Run = {
+      abort: new AbortController(),
+      beeIds: new Set(bees.map((bee) => bee.id)),
+      folder: hive.folder,
+      input,
+    };
+    thread.run = run;
+    thread.running = true;
+    this.#push(thread, {
+      kind: 'user',
+      text: input.text,
+      ...(skill ? { skill } : {}),
+      thumbnails: input.images.map((image) => image.thumbnail),
+    });
+    void this.#start(thread, run, hive, prompt || '请看图片。');
     return null;
   }
 
@@ -89,115 +147,201 @@ export class SessionManager {
     this.#approvals.get(approvalId)?.(allow);
   }
 
-  stop(beeId: string): void {
-    this.#sessions.get(beeId)?.abort?.abort();
+  stop(threadId: string): void {
+    this.#threads.get(threadId)?.run?.abort.abort();
   }
 
-  /** 蜂巢数据变化后，停掉已暂停、已删除的那些会话。 */
+  /** 项目数据变化后，停掉已暂停的项目和用到已删除 Bot 的工作。 */
   reconcile(): void {
-    for (const session of this.#sessions.values()) {
-      const { hive, bee } = this.#find(session.hiveId, session.beeId);
-      if (!bee || hive?.paused) session.abort?.abort();
-      if (!bee) this.#sessions.delete(session.beeId);
+    for (const thread of this.#threads.values()) {
+      const hive = this.#hive(thread.hiveId);
+      const beeIds = new Set(hive?.bees.map((bee) => bee.id));
+      const lostBee = [...(thread.run?.beeIds ?? [])].some((id) => !beeIds.has(id));
+      if (!hive || hive.paused || lostBee) thread.run?.abort.abort();
+      if (thread.threadId !== hive?.id && !beeIds.has(thread.threadId)) {
+        this.#threads.delete(thread.threadId);
+      }
     }
   }
 
   stopAll(): void {
-    for (const session of this.#sessions.values()) session.abort?.abort();
+    for (const thread of this.#threads.values()) thread.run?.abort.abort();
   }
 
-  #find(hiveId: string, beeId: string) {
-    const hive = this.hives.snapshot.hives.find((candidate) => candidate.id === hiveId);
-    return { hive, bee: hive?.bees.find((candidate) => candidate.id === beeId) };
+  #hive(hiveId: string): Hive | undefined {
+    return this.hives.snapshot.hives.find((candidate) => candidate.id === hiveId);
   }
 
-  async #run(
-    session: LiveSession,
-    driver: AgentDriver,
-    hive: Hive,
+  #bee(hiveId: string, beeId: string): Bee | undefined {
+    return this.#hive(hiveId)?.bees.find((candidate) => candidate.id === beeId);
+  }
+
+  #driverOf(bee: Bee): AgentDriver | undefined {
+    const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
+    return runtime?.ready ? this.drivers[runtime.transport] : undefined;
+  }
+
+  #problemWith(bees: Bee[]): string | null {
+    for (const bee of bees) {
+      if (!this.#driverOf(bee)) {
+        const name = RUNTIMES.find((runtime) => runtime.id === bee.runtimeId)?.name;
+        return `${bee.name} 用的 ${name ?? '代理'} 还没有接入，请先换成 Claude Code`;
+      }
+      const busy = [...this.#threads.values()].some((thread) => thread.run?.beeIds.has(bee.id));
+      if (busy) return `${bee.name} 还在执行上一件事，等它完成或先停下`;
+    }
+    return null;
+  }
+
+  async #start(thread: Thread, run: Run, hive: Hive, prompt: string): Promise<void> {
+    const { signal } = run.abort;
+    const startedWith = run.input.images;
+    // 图片只在每个 Bot 的第一轮发送，之后已经在它的上下文里。
+    const seen = new Set<string>();
+    const turn: TeamWork['turn'] = (bee, text, options) => {
+      const images = text === prompt && !seen.has(bee.id) ? startedWith : [];
+      seen.add(bee.id);
+      return this.#turn(thread, run, bee, text, { ...options, images });
+    };
+    try {
+      if (thread.threadId === hive.id) {
+        const record: TeamWork['record'] = (event) => {
+          this.#push(thread, { kind: 'team', ...event });
+          void this.hives
+            .recordMessage(hive.id, {
+              from: event.beeId,
+              to: event.to,
+              kind: event.act === 'assign' ? 'handoff' : 'note',
+              text: event.act === 'claim' ? `认领：${event.text}` : event.text,
+            })
+            .then(() => this.notify.hives(this.hives.snapshot.hives));
+        };
+        const work = { hive, prompt, turn, record, signal };
+        await (hive.mode === 'hive' ? swarm(work) : orchestrate(work));
+      } else {
+        const [bee] = hive.bees.filter((candidate) => candidate.id === thread.threadId);
+        if (bee) await turn(bee, prompt, { brief: '', tools: [] });
+      }
+    } catch {
+      // 原因已经在 #turn 里写进对话。
+    }
+    thread.running = false;
+    delete thread.run;
+    this.#changed(thread);
+  }
+
+  /** 一个 Bot 执行一轮，返回它最后说的话。 */
+  async #turn(
+    thread: Thread,
+    run: Run,
     bee: Bee,
-    folder: string,
     prompt: string,
-  ): Promise<void> {
-    const abort = new AbortController();
-    session.abort = abort;
-    session.running = true;
-    this.#setStatus(session, 'running', prompt);
+    options: { brief: string; tools: TeamTool[]; images: PromptInput['images'] },
+  ): Promise<string> {
+    const { signal } = run.abort;
+    signal.throwIfAborted();
+    // 每轮都读最新的数据，用户中途改了职责或记忆能用上。
+    const hive = this.#hive(thread.hiveId);
+    const current = this.#bee(thread.hiveId, bee.id);
+    const driver = current && this.#driverOf(current);
+    if (!hive || !current || !driver) throw new Error('这个 Bot 已经不能用了');
 
+    const context: TurnContext = {
+      thread,
+      run,
+      beeId: bee.id,
+      activity: prompt.replace(/\s+/g, ' ').slice(0, 200),
+    };
+    this.#setStatus(context, 'running', context.activity);
+    const model = run.input.model ?? current.model;
+    const resume = thread.resume.get(bee.id);
+    let last = '';
     try {
       const events = driver.runTurn({
         prompt,
-        cwd: folder,
-        instructions: instructionsFor(hive, bee),
-        ...(bee.model ? { model: bee.model } : {}),
+        images: options.images,
+        cwd: run.folder,
+        instructions: instructionsFor(hive, current, options.brief),
+        tools: options.tools,
+        ...(model ? { model } : {}),
         // magpie 的模型 ID 都带斜杠，代理自己的不带。
-        ...(bee.model.includes('/') ? { gatewayUrl: MAGPIE_URL } : {}),
-        ...(session.resume ? { resume: session.resume } : {}),
-        signal: abort.signal,
-        check: (request) => this.#check(session, request, folder),
-        ask: (request) => this.#ask(session, request, folder, prompt),
+        ...(model.includes('/') ? { gatewayUrl: MAGPIE_URL } : {}),
+        ...(run.input.effort ? { effort: run.input.effort } : {}),
+        ...(resume ? { resume } : {}),
+        signal,
+        check: (request) => this.#check(context, request),
+        ask: (request) => this.#ask(context, request),
       });
       for await (const event of events) {
         switch (event.type) {
           case 'session':
-            session.resume = event.id;
+            thread.resume.set(bee.id, event.id);
             break;
           case 'text':
-            this.#push(session, { id: randomUUID(), kind: 'agent', text: event.text });
+            last = event.text;
+            this.#push(thread, { kind: 'agent', beeId: bee.id, text: event.text });
             break;
           case 'tool-start':
-            this.#push(session, {
+            thread.items.push({
               id: event.callId,
               kind: 'tool',
+              beeId: bee.id,
               summary: event.summary,
               state: 'running',
             });
+            this.#changed(thread);
             break;
           case 'tool-end':
-            this.#finishTool(session, event.callId, event.ok ? 'done' : 'failed');
+            this.#finishTool(thread, event.callId, event.ok ? 'done' : 'failed');
             break;
         }
       }
-      this.#end(session, 'idle', '已完成上一件事');
+      signal.throwIfAborted();
+      this.#endTurn(context, 'idle', '已完成上一件事');
+      return last;
     } catch (error) {
-      if (abort.signal.aborted) {
-        this.#end(session, 'idle', '已停下');
+      if (signal.aborted) {
+        this.#endTurn(context, 'idle', '已停下');
       } else {
-        const text = error instanceof Error ? error.message : String(error);
-        this.#push(session, { id: randomUUID(), kind: 'error', text: text || '代理意外退出' });
-        this.#end(session, 'failed', '执行出错');
+        const text = (error instanceof Error ? error.message : String(error)) || '代理意外退出';
+        this.#push(thread, { kind: 'error', beeId: bee.id, text });
+        this.#endTurn(context, 'failed', '执行出错');
       }
+      throw error;
     }
   }
 
-  async #check(session: LiveSession, request: ToolRequest, folder: string) {
-    const { hive, bee } = this.#find(session.hiveId, session.beeId);
+  async #check({ thread, run, beeId }: TurnContext, request: ToolRequest) {
+    const hive = this.#hive(thread.hiveId);
     // 每次都读最新的规则，用户中途收紧立刻生效。
-    if (!hive || !bee || hive.paused || session.abort?.signal.aborted) return 'deny';
-    const { level, rule } = judge(request, hive.rules, folder);
+    if (!hive || hive.paused || run.abort.signal.aborted) return 'deny';
+    const { level, rule } = judge(request, hive.rules, run.folder);
     if (level === 'ask' || rule === 'internal') return level;
     await this.#record(
-      session,
+      thread,
+      beeId,
       request,
       level === 'allow' ? '规则允许' : `规则禁止：${ruleName(rule)}`,
     );
-    if (level === 'deny') this.#finishTool(session, request.callId, 'denied');
+    if (level === 'deny') this.#finishTool(thread, request.callId, 'denied');
     return level;
   }
 
-  async #ask(session: LiveSession, request: ToolRequest, folder: string, activity: string) {
-    const { hive } = this.#find(session.hiveId, session.beeId);
-    const signal = session.abort?.signal;
-    if (!hive || !signal || signal.aborted) return false;
+  async #ask(context: TurnContext, request: ToolRequest): Promise<boolean> {
+    const { thread, run, beeId } = context;
+    const hive = this.#hive(thread.hiveId);
+    const { signal } = run.abort;
+    if (!hive || signal.aborted) return false;
     const item: SessionItem = {
       id: randomUUID(),
       kind: 'approval',
+      beeId,
       summary: request.summary,
-      rule: ruleName(judge(request, hive.rules, folder).rule),
+      rule: ruleName(judge(request, hive.rules, run.folder).rule),
       state: 'pending',
     };
-    this.#push(session, item);
-    this.#setStatus(session, 'waiting', `想要：${request.summary}`);
+    thread.items.push(item);
+    this.#setStatus(context, 'waiting', `想要：${request.summary}`);
 
     const stopped = () => this.answer(item.id, false);
     const allow = await new Promise<boolean>((resolve) => {
@@ -208,54 +352,64 @@ export class SessionManager {
     this.#approvals.delete(item.id);
 
     await this.#record(
-      session,
+      thread,
+      beeId,
       request,
       allow ? '你允许了一次' : signal.aborted ? '停下时未批准' : '你已拒绝',
     );
     item.state = allow ? 'allowed' : 'denied';
-    if (!allow) this.#finishTool(session, request.callId, 'denied');
-    this.#setStatus(session, 'running', activity);
+    if (!allow) this.#finishTool(thread, request.callId, 'denied');
+    // 同一个 Bot 可能同时有几个操作在等。
+    const next = thread.items.find(
+      (other) => other.kind === 'approval' && other.beeId === beeId && other.state === 'pending',
+    );
+    if (next?.kind === 'approval') this.#setStatus(context, 'waiting', `想要：${next.summary}`);
+    else this.#setStatus(context, 'running', context.activity);
     return allow;
   }
 
-  #record(session: LiveSession, request: ToolRequest, basis: string): Promise<void> {
-    const { bee } = this.#find(session.hiveId, session.beeId);
+  #record(thread: Thread, beeId: string, request: ToolRequest, basis: string): Promise<void> {
     return this.audit.append({
-      hiveId: session.hiveId,
+      hiveId: thread.hiveId,
       at: new Date().toISOString(),
-      actor: bee?.name ?? '已移除的 Bot',
+      actor: this.#bee(thread.hiveId, beeId)?.name ?? '已移除的 Bot',
       action: request.summary,
       basis,
     });
   }
 
-  #push(session: LiveSession, item: SessionItem): void {
-    session.items.push(item);
-    this.notify.session(toPublic(session));
+  #push(thread: Thread, item: NewItem): void {
+    thread.items.push({ id: randomUUID(), ...item });
+    this.#changed(thread);
   }
 
-  #finishTool(session: LiveSession, callId: string, state: 'done' | 'failed' | 'denied'): void {
-    const item = session.items.find((candidate) => candidate.id === callId);
+  #finishTool(thread: Thread, callId: string, state: 'done' | 'failed' | 'denied'): void {
+    const item = thread.items.find((candidate) => candidate.id === callId);
     // 已经标成“被拒绝”的，不再改成失败。
     if (item?.kind === 'tool' && item.state === 'running') item.state = state;
-    this.notify.session(toPublic(session));
+    this.#changed(thread);
   }
 
-  #end(session: LiveSession, status: 'idle' | 'failed', activity: string): void {
-    session.running = false;
-    for (const item of session.items) {
-      if (item.kind === 'tool' && item.state === 'running') item.state = 'failed';
+  #endTurn(context: TurnContext, status: 'idle' | 'failed', activity: string): void {
+    for (const item of context.thread.items) {
+      if (item.kind === 'tool' && item.beeId === context.beeId && item.state === 'running') {
+        item.state = 'failed';
+      }
     }
-    this.#setStatus(session, status, activity);
+    this.#setStatus(context, status, activity);
   }
 
-  #setStatus(session: LiveSession, status: Bee['status'], activity: string): void {
-    this.hives.setBeeStatus(session.hiveId, session.beeId, { status, activity });
-    this.notify.session(toPublic(session));
+  #setStatus({ thread, beeId }: TurnContext, status: Bee['status'], activity: string): void {
+    this.hives.setBeeStatus(thread.hiveId, beeId, { status, activity });
+    this.#changed(thread);
     this.notify.hives(this.hives.snapshot.hives);
+  }
+
+  #changed(thread: Thread): void {
+    this.notify.session(toPublic(thread));
   }
 }
 
-function toPublic({ hiveId, beeId, running, items }: LiveSession): Session {
-  return { hiveId, beeId, running, items: items.map((item) => ({ ...item })) };
+function toPublic({ hiveId, threadId, running, items }: Thread): Session {
+  return { hiveId, threadId, running, items: items.map((item) => ({ ...item })) };
 }

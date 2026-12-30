@@ -28,6 +28,7 @@ export function createSampleHive({ now, newId }: ReducerContext): Hive {
     goal: '比较三家竞品的定价，给出 Q4 定价建议和一份简报。',
     sample: true,
     paused: false,
+    mode: 'hive',
     at: now,
     bees: [
       bee('forager-b', 'Forager-B', '定价建模', 'cube', 'pi', 'running', '正在计算方案 B 的毛利率'),

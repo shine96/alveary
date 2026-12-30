@@ -17,7 +17,7 @@ export function useHives() {
     void window.alveary.loadHives().then((snapshot) => {
       setHives(snapshot.hives);
       if (snapshot.corruptBackup) {
-        setNotice(`蜂巢数据读不出来，已重新开始。原文件保存在 ${snapshot.corruptBackup}`);
+        setNotice(`项目数据读不出来，已重新开始。原文件保存在 ${snapshot.corruptBackup}`);
       }
     });
   }, []);

@@ -73,7 +73,7 @@ export function MemoryEditor({ hive, memory, dispatch, onClose }: MemoryEditorPr
         </Field>
         <Field label="谁能用">
           <select value={content.scope} onChange={(event) => change({ scope: event.target.value })}>
-            <option value="hive">整个蜂巢</option>
+            <option value="hive">整个项目</option>
             {hive.bees.map((bee) => (
               <option key={bee.id} value={bee.id}>
                 只给 {bee.name}

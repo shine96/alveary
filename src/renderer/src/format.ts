@@ -16,7 +16,7 @@ export function formatTime(iso: string, now = new Date()): string {
 
 const PLACES: Record<string, string> = {
   user: '你',
-  hive: '整个蜂巢',
+  hive: '整个项目',
   quorum: 'Quorum',
   comb: 'Comb',
 };

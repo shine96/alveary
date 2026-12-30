@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, rename } from 'node:fs/promises';
-import { type Bee, type Hive, hiveAction, hiveFile } from '@shared/hive';
+import { type Bee, type Hive, hiveAction, hiveFile, type WaggleMessage } from '@shared/hive';
 import type { DispatchResult, HivesSnapshot } from '@shared/ipc';
 import { writeJson } from '../json-file';
 import type { AuditLog } from './audit-log';
@@ -53,6 +53,27 @@ export class HiveStore {
           }
         : hive,
     );
+  }
+
+  /** 把 Bot 之间的消息记进 Waggle。和用户的改动排在同一个队列里写盘。 */
+  recordMessage(
+    hiveId: string,
+    message: Pick<WaggleMessage, 'from' | 'to' | 'kind' | 'text'>,
+  ): Promise<void> {
+    const next = this.#queue.then(async () => {
+      const entry = {
+        ...message,
+        id: randomUUID(),
+        at: new Date().toISOString(),
+        text: message.text.slice(0, 4000),
+      };
+      this.#hives = this.#hives.map((hive) =>
+        hive.id === hiveId ? { ...hive, waggle: [...hive.waggle, entry] } : hive,
+      );
+      await writeJson(this.file, { version: 1, hives: this.#hives });
+    });
+    this.#queue = next.catch((error) => console.error('Failed to record a message', error));
+    return next.catch(() => undefined);
   }
 
   dispatch(input: unknown): Promise<DispatchResult> {

@@ -35,7 +35,7 @@ export function CombView({ hive, dispatch, initialId }: CombViewProps) {
     .reverse();
   const current = visible.find((memory) => memory.id === selectedId) ?? visible[0];
   const scopeLabel = (memory: Memory) =>
-    memory.scope === 'hive' ? '整个蜂巢' : `只给 ${nameOf(hive, memory.scope)}`;
+    memory.scope === 'hive' ? '整个项目' : `只给 ${nameOf(hive, memory.scope)}`;
 
   return (
     <>
