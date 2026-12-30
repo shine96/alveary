@@ -77,4 +77,8 @@ jobs:
         run: |
           sha256sum Alveary-* > SHA256SUMS.txt
           (cd .. && node scripts/changelog.mjs) > ../notes.md
-          gh release create "$GITHUB_REF_NAME" ./* --verify-tag --title "Alveary ${GITHUB_REF_NAME#v}" --notes-file ../notes.md
+          # 先打标签的版本可能后构建完，不能让它顶掉更新的版本。
+          current=$(gh release view --json tagName --jq .tagName || true)
+          newest=$(printf '%s\n' "$current" "$GITHUB_REF_NAME" | sort -V | tail -n 1)
+          latest=$([ "$newest" = "$GITHUB_REF_NAME" ] && echo true || echo false)
+          gh release create "$GITHUB_REF_NAME" --latest="$latest" ./* --verify-tag --title "Alveary ${GITHUB_REF_NAME#v}" --notes-file ../notes.md

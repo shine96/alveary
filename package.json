@@ -1,7 +1,7 @@
 {
   "name": "alveary",
-  "version": "0.0.9",
-  "releaseVersion": "0.0.0009",
+  "version": "0.0.10",
+  "releaseVersion": "0.0.0010",
   "private": true,
   "author": "shine96",
   "homepage": "https://github.com/shine96/alveary",
@@ -24,7 +24,7 @@
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
-    "check": "node scripts/changelog.mjs > /dev/null && npm run lint && npm run typecheck && npm test"
+    "check": "node scripts/changelog.mjs --check && npm run lint && npm run typecheck && npm test"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.358",
