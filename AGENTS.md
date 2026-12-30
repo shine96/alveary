@@ -1,0 +1,86 @@
+# Alveary 开发约定
+
+写给在这个仓库里工作的编码代理和开发者。产品介绍和安装方法见 `README.md`。
+
+## 产品是什么
+
+Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**分工完成一项工作，用户负责批准关键决定。
+
+- **Bot（Bee）是工作角色**，例如“合规审查”，不是聊天软件机器人。Bot 由某个代理驱动，但不等于那个代理。
+- 蜂巢术语固定，代码和界面都用这一套：
+
+| 术语     | 含义                   |
+| -------- | ---------------------- |
+| Hive     | 蜂巢，一个项目及其 Bot |
+| Bee      | 蜂巢里的一个 Bot       |
+| Waggle   | Bot 之间的通信         |
+| Comb     | 共享记忆库             |
+| Quorum   | 决策共识               |
+| Propolis | 权限与审计             |
+| Honey    | 产出                   |
+
+## 命令
+
+| 命令                    | 用途                                     |
+| ----------------------- | ---------------------------------------- |
+| `npm run dev`           | 启动应用，界面热更新                     |
+| `npm run check`         | 代码检查、类型检查和测试，提交前必须通过 |
+| `npm run format`        | 自动修正格式                             |
+| `npx vitest run <文件>` | 只跑一个测试文件                         |
+| `npm run build`         | 构建到 `out/`                            |
+
+## 目录
+
+- `src/main/`：主进程。`agents/` 放代理驱动，`magpie/` 放网关客户端。
+- `src/preload/`：把 `window.alveary` 暴露给界面，不写业务逻辑。
+- `src/renderer/src/`：React 界面，按 `features/<功能>/` 组织。
+- `src/shared/`：两侧共用的类型和纯函数，不能引用 Electron、Node 或 DOM。
+- `resources/brand/`：品牌资源。
+
+新增一个 IPC 能力要改四处：`src/shared/ipc.ts`、`src/main/ipc.ts`、`src/preload/index.ts`，以及界面里的调用。
+
+## 接入代理
+
+| 代理        | 接入方式                  | 注意                                                                             |
+| ----------- | ------------------------- | -------------------------------------------------------------------------------- |
+| Claude Code | Claude Agent SDK          |                                                                                  |
+| Codex       | `codex app-server`，stdio | 消息是省略 `jsonrpc` 字段的 JSON-RPC。类型用 `codex app-server generate-ts` 生成 |
+| Pi          | `pi --mode rpc`，stdio    | 等到 `agent_settled` 才算本轮结束                                                |
+| 其他代理    | ACP                       | 确认请求走 `session/request_permission`                                          |
+
+- 每种接入方式实现 `src/main/agents/driver.ts` 里的 `AgentDriver`，把各自的协议翻译成 `AgentEvent`。界面和治理层不能出现某个代理专有的字段。
+- 解析 stdio 用 `JsonlDecoder`，不要用 `node:readline`，它会在 U+2028 和 U+2029 处误断行。
+- 启动子进程用参数数组，不拼接 shell 字符串。
+- 从访达启动时拿不到 shell 的 PATH，找命令要用 `searchPath()`。
+
+## magpie
+
+- [magpie](https://github.com/yetone/magpie) 是可选的本地模型网关，默认地址 `http://127.0.0.1:3425`。它没运行时，应用的其他功能必须照常可用。
+- 模型 ID 是 `provider/model`，路由组是 `group/<id>`。
+- 只从主进程请求，并且用 `node:http`。magpie 的管理接口会拒绝带浏览器特征头的请求。
+- Alveary 只读取模型、路由组和额度。添加厂商和密钥在 magpie 里完成。
+
+## 安全底线
+
+- 保持 `contextIsolation`、`sandbox` 开启，`nodeIntegration` 关闭。
+- IPC 的输入一律当作不可信数据，在主进程校验后再用。不要暴露通用的“执行命令”或“读任意文件”接口。
+- 花钱、改对外价格、对外发送内容，必须由用户批准，不能提供“直接做”选项。Bot 不能读取密码和钥匙串。
+- 单个 Bot 的权限只能比蜂巢规则更严。
+- 密钥不写进设置文件、日志或仓库。
+
+## 界面
+
+- 三套主题：`paper` 暖白纸感（默认）、`cool` 冷灰、`dark` 深色。色值只写在 `src/renderer/src/styles/tokens.css`，新界面要在三套主题下都看过。
+- 颜色有固定含义：蜂蜜金是执行中，陶土色（冷灰主题里是蓝色）是等用户处理，蜡色是空闲。不要只靠颜色表达状态，必须配文字。
+- 品牌色：Honey `#D99A2B`、Honey Deep `#B9771A`、Honey Soft `#F3DDB0`、Wax `#EFE4CF`、Ink `#2B2118`、Paper `#F7F1E6`。
+- 标志最小 24px，应用图标最小 16px。字标用 Fraunces 500，字距 0.02em。
+- 界面文案用中文，蜂巢术语保留英文。按钮写清楚会发生什么，不用 emoji。
+- 没实现的功能不要做成能点的样子。示例数据必须标明“示例”。
+
+## 代码
+
+- TypeScript 严格模式，不用 `any`。来自外部的数据用 `unknown` 接收，校验后再收窄。
+- 标识符和测试名用英文，注释用中文，只解释原因和容易踩的坑。
+- 测试放在被测文件旁边，命名为 `*.test.ts`。协议解析、权限判断和布局计算必须有测试。
+- 新增依赖前先确认标准库或现有依赖做不到。
+- 提交信息用英文祈使句，例如 `Add Codex app-server driver`。一次提交只做一件事。

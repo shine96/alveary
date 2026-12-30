@@ -1,0 +1,487 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px / 1.55 var(--font-sans);
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font: 600 24px / 1.3 var(--font-serif);
+}
+h1 small,
+.card-title small {
+  font: 400 14px var(--font-sans);
+  color: var(--muted);
+}
+h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+:focus-visible {
+  outline: 2px solid var(--deep);
+  outline-offset: 2px;
+}
+
+/* 通用小件 */
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 13px;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.block {
+  display: block;
+}
+.push {
+  margin-left: auto;
+}
+.button {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--bg);
+  white-space: nowrap;
+}
+.button:hover:enabled {
+  background: var(--soft);
+}
+.button-primary,
+.button-primary:hover:enabled {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+.tag {
+  padding: 1px 9px;
+  border-radius: 99px;
+  background: var(--highlight);
+  color: var(--on-highlight);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.tag-quiet {
+  background: var(--soft);
+  color: var(--muted);
+}
+.plain-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plain-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 5px;
+}
+.plain-list.ruled {
+  margin-top: 8px;
+}
+.plain-list.ruled li {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+/* 外壳 */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.app-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag;
+}
+[data-platform="darwin"] .topbar {
+  padding-left: 84px; /* 给红绿灯按钮留位置 */
+}
+.wordmark {
+  margin-right: 12px;
+  font: 500 18px var(--font-serif);
+  letter-spacing: 0.02em;
+}
+.statusbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  background: var(--side);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.statusbar button:hover {
+  color: var(--ink);
+}
+.sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 18px;
+  width: 248px;
+  padding: 16px 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--side);
+}
+.nav-title {
+  padding: 0 10px 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+.nav-item:hover {
+  background: var(--soft);
+}
+.nav-item[aria-current] {
+  background: var(--highlight);
+}
+.nav-name {
+  font-weight: 500;
+}
+.nav-count {
+  margin-left: auto;
+}
+.slogan {
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+  padding: 0 10px;
+  font-family: var(--font-serif);
+}
+
+/* 普通页面 */
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  padding: 28px max(40px, calc((100% - 940px) / 2));
+  overflow-y: auto;
+}
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.empty {
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.empty p {
+  max-width: 420px;
+  margin-bottom: 8px;
+}
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.banner strong {
+  font-size: 16px;
+}
+.table {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  border-spacing: 0;
+}
+.table th,
+.table td {
+  padding: 12px 14px;
+  text-align: left;
+}
+.table thead th {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.table tbody th,
+.table tbody td {
+  border-top: 1px solid var(--line);
+}
+.table tbody th {
+  font-weight: 600;
+}
+.runtime {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.glyph {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 31px;
+  background: var(--idle);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  font-size: 13px;
+  font-weight: 700;
+}
+.themes {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.themes legend {
+  padding: 0 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.theme {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+}
+.theme:has(:checked) {
+  outline: 2px solid var(--deep);
+}
+.theme input {
+  margin: 0;
+  accent-color: var(--deep);
+}
+.theme-swatches {
+  display: flex;
+}
+.theme-swatches i {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--side);
+}
+.theme-swatches i + i {
+  margin-left: -5px;
+  background: var(--honey);
+}
+.theme-swatches i + i + i {
+  background: var(--ask);
+}
+
+/* 蜂巢 */
+.hive {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.hive-header,
+.hive-footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 24px;
+}
+.hive-header {
+  border-bottom: 1px solid var(--line);
+}
+.hive-footer {
+  border-top: 1px solid var(--line);
+}
+.hive-scroll {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 20px;
+  overflow: auto;
+  background: radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 24px 24px var(--side);
+}
+.hive-canvas {
+  position: relative;
+  flex: none;
+  margin: auto;
+}
+.hive-links {
+  position: absolute;
+  inset: 0;
+}
+.hive-links line {
+  stroke: var(--deep);
+  stroke-width: 2;
+  stroke-dasharray: 5 5;
+}
+.cell {
+  --cell-line: var(--line);
+  position: absolute;
+  width: 188px;
+  height: 162px;
+}
+.cell > svg {
+  position: absolute;
+  inset: 0;
+}
+.cell-body {
+  fill: var(--idle);
+  stroke: var(--cell-line);
+  stroke-width: 1.5;
+}
+.cell-ring {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 3;
+}
+.cell-running {
+  --cell-line: var(--deep);
+}
+.cell-running .cell-body {
+  fill: url(#cell-running);
+}
+.cell-waiting {
+  --cell-line: var(--ask);
+}
+.cell-waiting .cell-body {
+  fill: var(--ask-bg);
+}
+.cell-waiting .cell-ring {
+  stroke: var(--ask);
+  stroke-width: 1.6;
+  stroke-dasharray: 6 5;
+}
+.cell-failed {
+  --cell-line: var(--del);
+}
+.cell-failed .cell-body {
+  fill: var(--del-bg);
+}
+.cell[aria-pressed="true"] .cell-ring {
+  stroke: var(--cell-line);
+  stroke-width: 3;
+}
+.cell-idle[aria-pressed="true"] .cell-ring {
+  stroke: var(--muted);
+}
+.cell-text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 13px;
+}
+.cell-text strong {
+  font-size: 15.5px;
+}
+.cell-status {
+  margin-top: 6px;
+  padding: 1px 9px;
+  border-radius: 99px;
+  background: var(--bg);
+  font-size: 12px;
+}
+.cell-waiting .cell-status {
+  color: var(--ask);
+}
+.cell-failed .cell-status {
+  color: var(--del);
+}
+.activity {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 14px;
+  width: 332px;
+  padding: 14px;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--side);
+}
+.card {
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--bg);
+}
+.card-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 11px 15px;
+  font: 600 16.5px var(--font-serif);
+}
+.card-title .tag {
+  font-family: var(--font-sans);
+}
+.card-body {
+  padding: 0 15px 14px;
+  font-size: 13px;
+}
+.card-body strong {
+  font-size: 14px;
+}
+.message {
+  padding: 9px 15px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.message header {
+  display: flex;
+  justify-content: space-between;
+}
+.is-asking {
+  background: var(--ask-bg);
+}

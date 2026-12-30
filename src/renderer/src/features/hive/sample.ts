@@ -1,0 +1,110 @@
+import type { Hive } from '@shared/hive';
+
+/** 只用来展示界面的示例，不对应任何真实运行。界面上必须标明“示例”。 */
+export const SAMPLE_HIVE: Hive = {
+  id: 'sample',
+  name: 'Q4 市场研究',
+  bees: [
+    {
+      id: 'forager-b',
+      name: 'Forager-B',
+      role: '定价建模',
+      status: 'running',
+      runtimeId: 'pi',
+      activity: '正在计算方案 B 的毛利率',
+    },
+    {
+      id: 'forager-a',
+      name: 'Forager-A',
+      role: '财报拆解',
+      status: 'running',
+      runtimeId: 'codex',
+      activity: '正在拆解三家上市公司的季度财报',
+    },
+    {
+      id: 'guard-01',
+      name: 'Guard-01',
+      role: '合规审查',
+      status: 'waiting',
+      runtimeId: 'claude-code',
+      activity: '需要你确认跨境客户的调价条款',
+    },
+    {
+      id: 'scribe-01',
+      name: 'Scribe-01',
+      role: '研报撰稿',
+      status: 'running',
+      runtimeId: 'claude-code',
+      activity: '正在写第二章',
+    },
+    {
+      id: 'forager-c',
+      name: 'Forager-C',
+      role: '客户访谈',
+      status: 'idle',
+      runtimeId: 'opencode',
+      activity: '访谈纪要已入库',
+    },
+    {
+      id: 'scout-02',
+      name: 'Scout-02',
+      role: '渠道采集',
+      status: 'idle',
+      runtimeId: 'gemini',
+      activity: '已交出渠道数据，等待新任务',
+    },
+    {
+      id: 'scout-01',
+      name: 'Scout-01',
+      role: '竞品探查',
+      status: 'running',
+      runtimeId: 'claude-code',
+      activity: '正在核对竞品的席位门槛',
+    },
+  ],
+  waggle: [
+    {
+      id: 'w1',
+      from: 'scout-01',
+      to: 'forager-b',
+      at: '13:08',
+      text: '三家竞品把企业版门槛降到 50 席，并附年度锁价。',
+    },
+    {
+      id: 'w2',
+      from: 'forager-a',
+      to: 'forager-b',
+      at: '13:08',
+      text: '按 Q3 续费留存测算，方案 B 可提升毛利率，建议提交共识。',
+    },
+    {
+      id: 'w3',
+      from: 'guard-01',
+      to: 'quorum',
+      at: '13:09',
+      text: '需要人工确认：跨境客户自动调价是否满足欧盟与中国的合规要求。',
+      needsUser: true,
+    },
+    {
+      id: 'w4',
+      from: 'scribe-01',
+      to: 'guard-01',
+      at: '13:09',
+      text: '前两章结论已写入初稿，请复核。',
+    },
+  ],
+  quorum: {
+    title: '采纳定价方案 B',
+    agreed: 4,
+    total: 5,
+    note: '只差 Guard-01，它需要你先批准跨境条款。',
+  },
+  honey: {
+    title: 'Q4 定价与竞品简报.md',
+    sections: [
+      { title: '竞品与渠道格局', status: '已核对' },
+      { title: '定价方案 B 测算', status: '撰写中' },
+      { title: '合规与风险附录', status: '等你确认' },
+    ],
+  },
+};

@@ -1,0 +1,88 @@
+/*
+ * 设计变量。品牌色（见 AGENTS.md）只在这里写色值，其他样式一律用变量。
+ * 颜色表示状态：honey 执行中，ask 等用户处理，idle 空闲，del 出错。
+ */
+:root,
+[data-theme="paper"] {
+  --bg: #fdfbf4;
+  --side: #f7f1e6; /* Paper */
+  --soft: #f2eada;
+  --line: #e3d7c0;
+  --ink: #2b2118; /* Ink */
+  --muted: #6a5c49;
+  --honey: #d99a2b; /* Honey */
+  --deep: #b9771a; /* Honey Deep */
+  --highlight: #f3ddb0; /* Honey Soft */
+  --on-highlight: #66400a;
+  --idle: #efe4cf; /* Wax */
+  --ask: #ae4a33;
+  --ask-bg: #faece5;
+  --del: #8f2b3b;
+  --del-bg: #f8e3df;
+  --cell-from: #fdf6e4;
+  --cell-to: #ebc98a;
+  --primary: #d99a2b;
+  --on-primary: #2b2118;
+  --mark-line: #b9771a;
+  --mark-wax: #efe4cf;
+  --mark-soft: #f3ddb0;
+  color-scheme: light;
+}
+
+[data-theme="cool"] {
+  --bg: #ffffff;
+  --side: #eff2f1;
+  --soft: #f5f7f6;
+  --line: #dbe1df;
+  --ink: #15191a;
+  --muted: #57615f;
+  --honey: #f4be1f;
+  --deep: #8f6a00;
+  --highlight: #fcefc4;
+  --on-highlight: #6b4f00;
+  --idle: #d3dad8;
+  --ask: #1d5bd0;
+  --ask-bg: #edf3ff;
+  --del: #a02f28;
+  --del-bg: #fbeae8;
+  --cell-from: #fff8e0;
+  --cell-to: #f6d570;
+  --primary: #15191a;
+  --on-primary: #ffffff;
+  --mark-line: #b9771a;
+  --mark-wax: #efe4cf;
+  --mark-soft: #f3ddb0;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #2b2118; /* Ink */
+  --side: #211911;
+  --soft: #382c20;
+  --line: #4a3b2b;
+  --ink: #f7f1e6;
+  --muted: #bfaf98;
+  --honey: #d99a2b;
+  --deep: #d99a2b;
+  --highlight: #4d3817;
+  --on-highlight: #f3ddb0;
+  --idle: #4a3d2e;
+  --ask: #ee9a82;
+  --ask-bg: #47271d;
+  --del: #f2a8a6;
+  --del-bg: #4a2425;
+  --cell-from: #4a3718;
+  --cell-to: #7a5519;
+  --primary: #d99a2b;
+  --on-primary: #2b2118;
+  --mark-line: #f3ddb0; /* 反白版标志：下方两格镂空 */
+  --mark-wax: transparent;
+  --mark-soft: transparent;
+  color-scheme: dark;
+}
+
+:root {
+  --font-sans: "Instrument Sans Variable", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-serif: "Fraunces Variable", "Songti SC", "Noto Serif SC", serif;
+  --font-mono: "JetBrains Mono", "PingFang SC", monospace;
+}
