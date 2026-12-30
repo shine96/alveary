@@ -8,11 +8,12 @@ export const PROJECT_VIEWS = [
   { id: 'propolis', en: 'Propolis', zh: '治理' },
 ] as const;
 
+/** 设置页里的分组。都在同一页上，打开其中一项会滚动到那一组。 */
 export const SETTINGS_VIEWS = [
-  { id: 'agents', en: 'Agents', zh: '代理' },
-  { id: 'models', en: 'Models', zh: '模型' },
-  { id: 'computer', en: 'Computer', zh: '本机' },
   { id: 'appearance', en: 'Appearance', zh: '外观' },
+  { id: 'models', en: 'Models', zh: '模型' },
+  { id: 'agents', en: 'Agents', zh: '代理' },
+  { id: 'computer', en: 'Computer', zh: '本机' },
   { id: 'updates', en: 'Updates', zh: '更新' },
 ] as const;
 

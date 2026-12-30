@@ -1,5 +1,6 @@
 import type { Hive } from '@shared/hive';
 import { decisionStatus, isAsking } from '@shared/quorum';
+import type { UpdateState } from '@shared/update';
 import { statusLabel } from '../features/hive/status';
 import type { Navigate, ViewId } from '../routes';
 import { isSettingsView } from '../routes';
@@ -10,6 +11,7 @@ interface SidebarProps {
   itemId: string | undefined;
   hives: Hive[];
   hive: Hive | undefined;
+  update: UpdateState;
   onNavigate: Navigate;
   onOpenHive(hiveId: string): void;
   onCreateHive(): void;
@@ -33,6 +35,7 @@ export function Sidebar({
   itemId,
   hives,
   hive,
+  update,
   onNavigate,
   onOpenHive,
   onCreateHive,
@@ -100,11 +103,16 @@ export function Sidebar({
         </nav>
       )}
       <div className="sidebar-foot">
+        {update.status === 'ready' && (
+          <button type="button" className="button" onClick={() => onNavigate('updates')}>
+            {update.version} 可以更新
+          </button>
+        )}
         <button
           type="button"
           className="nav-item"
           aria-current={inSettings ? 'page' : undefined}
-          onClick={() => onNavigate('agents')}
+          onClick={() => onNavigate('appearance')}
         >
           <span className="nav-name">设置</span>
         </button>

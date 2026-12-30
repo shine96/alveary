@@ -241,6 +241,10 @@ progress::-webkit-progress-value {
 [data-platform="darwin"] .topbar {
   padding-left: 84px; /* 给红绿灯按钮留位置 */
 }
+[data-platform="win32"] .topbar {
+  /* 右侧是系统画的窗口按钮，宽度随系统缩放变化。 */
+  padding-right: calc(100vw - env(titlebar-area-width, 100vw) + 16px);
+}
 .wordmark {
   margin-right: 12px;
   font: 500 18px var(--font-serif);
@@ -282,21 +286,6 @@ progress::-webkit-progress-value {
   border-bottom: 1px solid var(--line);
   background: var(--del-bg);
   overflow-wrap: anywhere;
-}
-.statusbar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 30px;
-  padding: 0 16px;
-  border-top: 1px solid var(--line);
-  background: var(--side);
-  color: var(--muted);
-  font-size: 12.5px;
-}
-.statusbar button:hover {
-  color: var(--ink);
 }
 .sidebar {
   display: flex;
@@ -565,36 +554,6 @@ progress::-webkit-progress-value {
   font-size: 13px;
   font-weight: 700;
 }
-.themes {
-  display: flex;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.themes legend {
-  padding: 0 0 10px;
-  font-size: 16px;
-  font-weight: 600;
-}
-.theme {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--bg);
-  color: var(--ink);
-  cursor: pointer;
-}
-.theme:has(:checked) {
-  outline: 2px solid var(--deep);
-}
-.theme input {
-  margin: 0;
-  accent-color: var(--deep);
-}
 .theme-swatches {
   display: flex;
 }
@@ -611,6 +570,33 @@ progress::-webkit-progress-value {
 }
 .theme-swatches i + i + i {
   background: var(--ask);
+}
+
+/* 设置：一页，每组一张列表 */
+.settings > * {
+  max-width: 720px;
+}
+.settings-group {
+  scroll-margin-top: 28px;
+}
+/* 第一组上面还有页面标题，滚动时一起露出来。 */
+.settings-group:first-of-type {
+  scroll-margin-top: 120px;
+}
+.settings-group h2 {
+  line-height: 34px;
+}
+.rule-details + .rule-details,
+.rule + .rule-details {
+  border-top: 1px solid var(--line);
+}
+.rule-details summary {
+  cursor: pointer;
+}
+.model-list {
+  max-height: 300px;
+  padding-bottom: 12px;
+  overflow-y: auto;
 }
 
 /* 列表加详情 */

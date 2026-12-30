@@ -2,27 +2,21 @@ import type { Hive } from '@shared/hive';
 import type { Settings, Theme } from '@shared/settings';
 import { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
-import { Statusbar } from './components/Statusbar';
-import { Tabs } from './components/Tabs';
 import { Topbar } from './components/Topbar';
-import { AgentsView } from './features/agents/AgentsView';
 import { BeeEditor } from './features/bees/BeeEditor';
 import { BeeHeader } from './features/bees/BeeHeader';
 import { CombView } from './features/comb/CombView';
-import { ComputerView } from './features/computer/ComputerView';
 import { CreateHive } from './features/hive/CreateHive';
 import { HiveView } from './features/hive/HiveView';
 import { NoHive } from './features/hive/NoHive';
 import { ProjectHeader } from './features/hive/ProjectHeader';
-import { ModelsView } from './features/models/ModelsView';
 import { PropolisView } from './features/propolis/PropolisView';
 import { QuorumView } from './features/quorum/QuorumView';
 import { SearchPalette } from './features/search/SearchPalette';
 import { ChatView } from './features/sessions/ChatView';
-import { AppearanceView } from './features/settings/AppearanceView';
-import { UpdatesView } from './features/settings/UpdatesView';
+import { SettingsView } from './features/settings/SettingsView';
 import { WaggleView } from './features/waggle/WaggleView';
-import { isSettingsView, type Navigate, SETTINGS_VIEWS, type ViewId } from './routes';
+import { isSettingsView, type Navigate, type ViewId } from './routes';
 import { NoticeContext, useHives } from './useHives';
 import { useMagpie } from './useMagpie';
 import { useSessions } from './useSessions';
@@ -77,28 +71,6 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     if (hiveId) openHive(hiveId);
   }
 
-  function renderSettings() {
-    switch (place.view) {
-      case 'models':
-        return <ModelsView status={magpie.status} onRefresh={magpie.refresh} />;
-      case 'computer':
-        return <ComputerView hives={hives ?? []} />;
-      case 'appearance':
-        return <AppearanceView theme={theme} onChange={changeTheme} />;
-      case 'updates':
-        return (
-          <UpdatesView
-            update={update}
-            hives={hives ?? []}
-            automatic={autoUpdate}
-            onAutomaticChange={changeAutoUpdate}
-          />
-        );
-      default:
-        return <AgentsView />;
-    }
-  }
-
   function renderProject(current: Hive) {
     // key 让切换项目或跳到某一项时，页面从干净的状态开始。
     const key = `${current.id}:${place.itemId ?? ''}`;
@@ -136,13 +108,16 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   function renderPane() {
     if (isSettingsView(place.view)) {
       return (
-        <div className="pane">
-          <header className="pane-header">
-            <h1>设置</h1>
-            <Tabs label="设置页面" tabs={SETTINGS_VIEWS} current={place.view} onSelect={navigate} />
-          </header>
-          <div className="pane-body">{renderSettings()}</div>
-        </div>
+        <SettingsView
+          group={place.view}
+          hives={hives ?? []}
+          magpie={magpie}
+          update={update}
+          theme={theme}
+          onThemeChange={changeTheme}
+          autoUpdate={autoUpdate}
+          onAutoUpdateChange={changeAutoUpdate}
+        />
       );
     }
     if (!hives) return <main className="page" aria-busy="true" />;
@@ -199,6 +174,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             itemId={place.itemId}
             hives={hives ?? []}
             hive={hive}
+            update={update}
             onNavigate={navigate}
             onOpenHive={openHive}
             onCreateHive={() => setCreating(true)}
@@ -206,12 +182,6 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           />
           {renderPane()}
         </div>
-        <Statusbar
-          magpie={magpie.status}
-          update={update}
-          onOpenModels={() => navigate('models')}
-          onOpenUpdates={() => navigate('updates')}
-        />
         {creating && (
           <CreateHive dispatch={dispatch} onCreated={openHive} onClose={() => setCreating(false)} />
         )}
