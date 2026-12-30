@@ -78,10 +78,12 @@ export class HiveStore {
   }
 
   #write(): Promise<void> {
-    return writeJson(this.file, { version: 1, hives: this.#hives, bots: this.#bots });
+    // 旧版本必须读到 `sample`，否则热更新退回旧版时会把整个文件当成损坏。
+    const hives = this.#hives.map((hive) => ({ ...hive, sample: false }));
+    return writeJson(this.file, { version: 1, hives, bots: this.#bots });
   }
 
-  /** 找不到这个 Bot，或它是示例时返回 `null`。 */
+  /** 找不到这个 Bot 时返回 `null`。 */
   soulPath(beeId: unknown): string | null {
     const bee = this.#bots.find((candidate) => candidate.id === beeId);
     return bee ? this.souls.pathOf(bee.id) : null;
@@ -183,7 +185,7 @@ export class HiveStore {
 function collectBots(hives: Hive[]): HiveData {
   const bots: Bot[] = [];
   let renamed = hives;
-  for (const bee of hives.filter((hive) => !hive.sample).flatMap((hive) => hive.bees)) {
+  for (const bee of hives.flatMap((hive) => hive.bees)) {
     let name = bee.name;
     for (let number = 2; bots.some((bot) => bot.name === name); number += 1) {
       name = `${bee.name.slice(0, 36)}-${number}`;
@@ -201,16 +203,16 @@ function mergeRole(bee: Bee): Bee {
   return { ...bee, instructions: [bee.role, bee.instructions].filter(Boolean).join('\n\n') };
 }
 
-/** 上次退出时正在执行的 Bot，重新打开后都已经停下。示例的状态是摆出来的，不动。 */
+/** 上次退出时正在执行的 Bot，重新打开后都已经停下。 */
 function settle(hive: Hive): Hive {
-  const bees = hive.bees.map(mergeRole);
-  if (hive.sample) return { ...hive, bees };
   return {
     ...hive,
-    bees: bees.map((bee) =>
-      bee.status === 'idle' || bee.waitingFor
-        ? bee
-        : { ...bee, status: 'idle', activity: '上次的工作已停下' },
-    ),
+    bees: hive.bees
+      .map(mergeRole)
+      .map((bee) =>
+        bee.status === 'idle' || bee.waitingFor
+          ? bee
+          : { ...bee, status: 'idle', activity: '上次的工作已停下' },
+      ),
   };
 }

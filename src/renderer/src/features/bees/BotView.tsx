@@ -28,7 +28,6 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
   const dirty = (Object.keys(saved) as (keyof BeeProfile)[]).some(
     (key) => profile[key] !== saved[key],
   );
-  const projects = hives.filter((hive) => !hive.sample);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -81,10 +80,10 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
           </div>
         </form>
         <SettingsGroup id="bot-projects" title="项目">
-          {projects.length === 0 && (
+          {hives.length === 0 && (
             <p className="rule muted">还没有项目。新建项目后，可以让它加入。</p>
           )}
-          {projects.map((hive) => {
+          {hives.map((hive) => {
             const member = hive.bees.find((bee) => bee.id === bot.id);
             return (
               <div key={hive.id} className="rule">

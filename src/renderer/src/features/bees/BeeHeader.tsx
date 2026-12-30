@@ -26,11 +26,9 @@ export function BeeHeader({ hive, bee, navigate }: BeeHeaderProps) {
           <button type="button" className="button" onClick={() => navigate('chat')}>
             回到项目
           </button>
-          {!hive.sample && (
-            <button type="button" className="button" onClick={() => navigate('bot', bee.id)}>
-              Bot 详情
-            </button>
-          )}
+          <button type="button" className="button" onClick={() => navigate('bot', bee.id)}>
+            Bot 详情
+          </button>
         </span>
       </div>
     </header>

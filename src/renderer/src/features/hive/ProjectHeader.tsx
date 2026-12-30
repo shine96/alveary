@@ -30,7 +30,6 @@ export function ProjectHeader({
     <header className="pane-header">
       <div className="hive-title">
         <h1 className="ellipsis">{hive.name}</h1>
-        {hive.sample && <span className="tag tag-quiet">示例数据</span>}
         {hive.paused && <span className="tag tag-quiet">已暂停</span>}
         <span className="actions push">
           <fieldset className="segmented">
@@ -78,11 +77,9 @@ export function ProjectHeader({
           >
             {hive.paused ? '继续' : '暂停'}
           </button>
-          {!hive.sample && (
-            <button type="button" className="button" onClick={onEditMembers}>
-              选择 Bot
-            </button>
-          )}
+          <button type="button" className="button" onClick={onEditMembers}>
+            选择 Bot
+          </button>
           <button type="button" className="button" onClick={() => setEditing(true)}>
             项目设置
           </button>

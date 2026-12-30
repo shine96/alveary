@@ -76,11 +76,6 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     setAutoUpdate((await window.alveary.updateSettings({ autoUpdate: next })).autoUpdate);
   }
 
-  async function openSample() {
-    const hiveId = await dispatch({ type: 'hive.createSample' });
-    if (hiveId) openHive(hiveId);
-  }
-
   /** 一个 Bot 都没有时没什么可选，直接新建。 */
   function editMembers() {
     if (hive && bots.length === 0) setCreatingBot({ hiveId: hive.id });
@@ -139,7 +134,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       );
     }
     if (!hives) return <main className="page" aria-busy="true" />;
-    if (!hive) return <NoHive onCreate={() => setCreating(true)} onOpenSample={openSample} />;
+    if (!hive) return <NoHive onCreate={() => setCreating(true)} />;
 
     const bee = place.view === 'bee' ? hive.bees.find((one) => one.id === place.itemId) : undefined;
     if (bee) {

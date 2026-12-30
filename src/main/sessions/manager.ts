@@ -112,7 +112,7 @@ export class SessionManager {
     // 从这里到开始执行之间不能有 await，否则两次发送可能同时通过检查。
     const hive = this.#hive(input.hiveId);
     if (!hive) return '找不到这个项目';
-    if (hive.sample || !hive.folder) return '示例项目不能执行工作，请新建一个项目';
+    if (!hive.folder) return '这个项目没有文件夹，请新建一个项目';
     if (hive.paused) return '项目已暂停，先点“继续”';
     const forTeam = input.threadId === hive.id;
     const bees = forTeam ? hive.bees : hive.bees.filter((bee) => bee.id === input.threadId);

@@ -16,9 +16,6 @@ interface ChatViewProps {
 }
 
 function Intro({ hive, bee }: { hive: Hive; bee: Bee | undefined }) {
-  if (hive.sample) {
-    return <p className="muted">这是示例项目，只用来了解界面，不能执行工作。</p>;
-  }
   if (bee) {
     const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
     return (

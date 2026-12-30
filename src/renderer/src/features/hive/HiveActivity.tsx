@@ -62,24 +62,6 @@ export function HiveActivity({ hive, navigate }: { hive: Hive; navigate: Navigat
           <p className="card-empty muted">还没有决策。</p>
         )}
       </section>
-      {hive.honey && (
-        <section className="card">
-          <h2 className="card-title">
-            Honey <small>产出</small>
-          </h2>
-          <div className="card-body">
-            <strong>{hive.honey.title}</strong>
-            <ul className="plain-list">
-              {hive.honey.sections.map((section) => (
-                <li key={section.title}>
-                  <span>{section.title}</span>
-                  <span className="muted">{section.status}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      )}
     </aside>
   );
 }

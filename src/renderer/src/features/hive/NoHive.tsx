@@ -1,9 +1,8 @@
 interface NoHiveProps {
   onCreate(): void;
-  onOpenSample(): void;
 }
 
-export function NoHive({ onCreate, onOpenSample }: NoHiveProps) {
+export function NoHive({ onCreate }: NoHiveProps) {
   return (
     <main className="page empty">
       <h1>还没有项目</h1>
@@ -11,9 +10,6 @@ export function NoHive({ onCreate, onOpenSample }: NoHiveProps) {
       <div className="actions">
         <button type="button" className="button button-primary" onClick={onCreate}>
           新建项目
-        </button>
-        <button type="button" className="button" onClick={onOpenSample}>
-          添加示例项目
         </button>
       </div>
     </main>

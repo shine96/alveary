@@ -109,11 +109,6 @@ const decision = z.object({
   ruling: ruling.optional(),
 });
 
-const honey = z.object({
-  title: z.string(),
-  sections: z.array(z.object({ title: z.string(), status: z.string() })),
-});
-
 const rules = z
   .record(z.enum(RULE_IDS), z.enum(RULE_LEVELS))
   .refine((value) => RULE_IDS.every((rule) => isLevelAllowed(rule, value[rule])));
@@ -122,9 +117,8 @@ const hive = z.object({
   id,
   name: line(60),
   goal: paragraph(1000),
-  /** Bot 能读写的项目文件夹。示例蜂巢没有。 */
+  /** Bot 能读写的项目文件夹。 */
   folder: z.string().optional(),
-  sample: z.boolean(),
   paused: z.boolean(),
   /** 旧数据没有这两项。 */
   mode: z.enum(['orchestrate', 'hive']).default('orchestrate'),
@@ -136,12 +130,14 @@ const hive = z.object({
   memories: z.array(memory),
   decisions: z.array(decision),
   rules,
-  honey: honey.optional(),
 });
 
 export const hiveFile = z.object({
   version: z.literal(1),
-  hives: z.array(hive),
+  /** 0.0.0007 及以前可以添加示例项目，读取时去掉。 */
+  hives: z
+    .array(hive.extend({ sample: z.boolean().optional() }))
+    .transform((hives) => hives.filter((one) => !one.sample).map(({ sample, ...rest }) => rest)),
   /** 0.0.0006 以前 Bot 只存在项目里，没有这一项。 */
   bots: z.array(bot).optional(),
 });
@@ -169,7 +165,6 @@ export const hiveAction = z.discriminatedUnion('type', [
     name: line(60),
     folder: z.string().min(1),
   }),
-  z.object({ type: z.literal('hive.createSample') }),
   z.object({ type: z.literal('hive.update'), ...on, name: line(60), goal: paragraph(1000) }),
   z.object({ type: z.literal('hive.remove'), ...on }),
   z.object({ type: z.literal('hive.setPaused'), ...on, paused: z.boolean() }),

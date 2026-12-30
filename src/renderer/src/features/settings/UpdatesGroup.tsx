@@ -32,7 +32,6 @@ interface UpdatesGroupProps {
 
 export function UpdatesGroup({ update, hives, automatic, onAutomaticChange }: UpdatesGroupProps) {
   const working = hives
-    .filter((hive) => !hive.sample)
     .flatMap((hive) => hive.bees)
     .filter((bee) => bee.status === 'running' || bee.status === 'waiting').length;
   const busy = update.status === 'checking' || update.status === 'downloading';

@@ -33,7 +33,7 @@ function hiveState(hive: Hive): { className: string; label: string } {
 /** Bot 可能在几个项目里，显示最需要留意的那个状态。空闲时返回 `undefined`。 */
 function busyMember(hives: Hive[], botId: string): { hive: Hive; bee: Bee } | undefined {
   const all = hives.flatMap((hive) =>
-    hive.sample ? [] : hive.bees.filter((bee) => bee.id === botId).map((bee) => ({ hive, bee })),
+    hive.bees.filter((bee) => bee.id === botId).map((bee) => ({ hive, bee })),
   );
   for (const status of ['waiting', 'running', 'failed']) {
     const found = all.find(({ bee }) => bee.status === status);

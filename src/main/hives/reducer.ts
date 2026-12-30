@@ -2,7 +2,6 @@ import type { Bee, Bot, Hive, HiveAction } from '@shared/hive';
 import { defaultRules, isLevelAllowed, LEVEL_LABEL, RULES } from '@shared/rules';
 import { summarizeSoul } from '@shared/soul';
 import { TEAM_MODES } from '@shared/team';
-import { createSampleHive } from './sample';
 
 /** 可以直接给用户看的失败原因。 */
 export class HiveError extends Error {}
@@ -29,10 +28,7 @@ export interface Reduction extends HiveData {
 /** 不属于任何项目的 Bot 改动，审计记在这个 id 下。 */
 const BOTS_AUDIT = 'bots';
 
-type HiveScoped = Exclude<
-  HiveAction,
-  { type: 'hive.create' | 'hive.createSample' | 'hive.remove' | `bot.${string}` }
->;
+type HiveScoped = Exclude<HiveAction, { type: 'hive.create' | 'hive.remove' | `bot.${string}` }>;
 
 function find<Item extends { id: string }>(items: Item[], id: string, what: string): Item {
   const item = items.find((candidate) => candidate.id === id);
@@ -70,7 +66,6 @@ export function reduce(data: HiveData, action: HiveAction, context: ReducerConte
         name: action.name,
         goal: '',
         folder: action.folder,
-        sample: false,
         paused: false,
         mode: 'orchestrate',
         at: now,
@@ -81,10 +76,6 @@ export function reduce(data: HiveData, action: HiveAction, context: ReducerConte
         rules: defaultRules(),
       };
       return done(hive.id, `创建项目“${hive.name}”`, { hives: [...hives, hive] });
-    }
-    case 'hive.createSample': {
-      const hive = createSampleHive(context);
-      return done(hive.id, '添加示例项目', { hives: [...hives, hive] });
     }
     case 'hive.remove': {
       const hive = find(hives, action.hiveId, '个项目');
@@ -121,17 +112,13 @@ export function reduce(data: HiveData, action: HiveAction, context: ReducerConte
       return {
         ...done(bot.id, `删除 Bot“${bot.name}”`, {
           bots: bots.filter((candidate) => candidate !== bot),
-          hives: hives.map((hive) =>
-            hive.sample
-              ? hive
-              : {
-                  ...hive,
-                  ...withBees(
-                    hive,
-                    hive.bees.filter((bee) => bee.id !== bot.id),
-                  ),
-                },
-          ),
+          hives: hives.map((hive) => ({
+            ...hive,
+            ...withBees(
+              hive,
+              hive.bees.filter((bee) => bee.id !== bot.id),
+            ),
+          })),
         }),
         auditTo: [BOTS_AUDIT, ...hivesWith(hives, bot.id)],
       };
@@ -145,15 +132,11 @@ export function reduce(data: HiveData, action: HiveAction, context: ReducerConte
 }
 
 const hivesWith = (hives: Hive[], botId: string): string[] =>
-  hives
-    .filter((hive) => !hive.sample && hive.bees.some((bee) => bee.id === botId))
-    .map((hive) => hive.id);
+  hives.filter((hive) => hive.bees.some((bee) => bee.id === botId)).map((hive) => hive.id);
 
 /** 把 Bot 的新资料同步到它所在的每个项目。 */
 export function updateMember(hives: Hive[], botId: string, change: Partial<Bot>): Hive[] {
-  return hives.map((hive) =>
-    hive.sample ? hive : { ...hive, bees: replace<Bee>(hive.bees, botId, change) },
-  );
+  return hives.map((hive) => ({ ...hive, bees: replace<Bee>(hive.bees, botId, change) }));
 }
 
 /** 换成新的成员，并清理离开的 Bot 留下的事项。 */
@@ -202,7 +185,6 @@ function reduceHive(
     }
 
     case 'hive.setBees': {
-      if (hive.sample) throw new HiveError('示例项目不能改成员，请新建一个项目');
       const bees = [...new Set(action.beeIds)].map((beeId): Bee => {
         const member = hive.bees.find((bee) => bee.id === beeId);
         if (member) return member;

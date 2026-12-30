@@ -122,11 +122,19 @@ describe('HiveStore', () => {
     });
   });
 
-  it('round-trips the sample hive through validation', async () => {
-    await run({ type: 'hive.createSample' });
-    const reopened = await open();
-    expect(reopened.snapshot).toEqual(store.snapshot);
-    expect(reopened.snapshot.corruptBackup).toBeUndefined();
+  it('drops the sample project added by an older version', async () => {
+    const hiveId = await create();
+    await create();
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    // 更早的版本靠这一项校验，要一直写着。
+    expect(saved.hives[0].sample).toBe(false);
+    saved.hives[1].sample = true;
+    saved.hives[1].honey = { title: 'T', sections: [] };
+    delete saved.hives[1].folder;
+    await writeFile(file, JSON.stringify(saved));
+    const { snapshot } = await open();
+    expect(snapshot.hives.map((hive) => hive.id)).toEqual([hiveId]);
+    expect(snapshot.corruptBackup).toBeUndefined();
   });
 
   it('refuses folders the user did not pick', async () => {
@@ -168,9 +176,17 @@ describe('HiveStore', () => {
   });
 
   it('releases the waiting bee when the user rules, and can take it back', async () => {
-    const { hiveId, hive } = await run({ type: 'hive.createSample' });
+    const hiveId = await create();
+    await run({ type: 'hive.setBees', hiveId, beeIds: [await createBot()] });
+    const proposal = { title: 'T', detail: '', needsUser: true };
+    const { hive } = await run({ type: 'decision.propose', hiveId, ...proposal });
     const decisionId = hive?.decisions[0]?.id ?? '';
-    const guard = (current: typeof hive) => current?.bees.find((bee) => bee.id === 'guard-01');
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    Object.assign(saved.hives[0].bees[0], { status: 'waiting', waitingFor: decisionId });
+    saved.hives[0].decisions[0].votes[0].choice = 'agree';
+    await writeFile(file, JSON.stringify(saved));
+    store = await open();
+    const guard = (current: typeof hive) => current?.bees[0];
     const ruled = await run({
       type: 'decision.rule',
       hiveId,
@@ -213,7 +229,6 @@ describe('HiveStore', () => {
     const second = await createBot({ name: 'Other' });
     await run({ type: 'hive.setBees', hiveId: one, beeIds: [first] });
     await run({ type: 'hive.setBees', hiveId: two, beeIds: [second] });
-    await run({ type: 'hive.createSample' });
     const saved = JSON.parse(await readFile(file, 'utf8'));
     delete saved.bots;
     saved.hives[1].bees[0].name = 'Scout';
@@ -241,13 +256,6 @@ describe('HiveStore', () => {
     const enable = { type: 'memory.setEnabled', hiveId, memoryId: memory?.id, enabled: true };
     expect(await store.dispatch(enable)).toMatchObject({ ok: false });
     expect(store.snapshot.bots).toHaveLength(1);
-  });
-
-  it('does not change the members of the sample project', async () => {
-    const { hiveId } = await run({ type: 'hive.createSample' });
-    expect(store.snapshot.bots).toEqual([]);
-    const action = { type: 'hive.setBees', hiveId, beeIds: [] };
-    expect(await store.dispatch(action)).toMatchObject({ ok: false });
   });
 
   it('sets a corrupt file aside instead of overwriting it', async () => {
