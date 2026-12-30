@@ -1,15 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, rename } from 'node:fs/promises';
-import { type Bee, type Hive, hiveAction, hiveFile, type WaggleMessage } from '@shared/hive';
+import {
+  type Bee,
+  type Bot,
+  type Hive,
+  hiveAction,
+  hiveFile,
+  type WaggleMessage,
+} from '@shared/hive';
 import type { DispatchResult, HivesSnapshot } from '@shared/ipc';
 import { summarizeSoul } from '@shared/soul';
 import { writeJson } from '../json-file';
 import type { AuditLog } from './audit-log';
-import { HiveError, reduce } from './reducer';
+import { type HiveData, HiveError, reduce, updateMember } from './reducer';
 import type { SoulStore } from './soul-store';
 
 export class HiveStore {
   #hives: Hive[] = [];
+  #bots: Bot[] = [];
   #corruptBackup: string | undefined;
   #queue: Promise<unknown> = Promise.resolve();
 
@@ -24,6 +32,7 @@ export class HiveStore {
   get snapshot(): HivesSnapshot {
     return {
       hives: this.#hives,
+      bots: this.#bots,
       ...(this.#corruptBackup ? { corruptBackup: this.#corruptBackup } : {}),
     };
   }
@@ -37,7 +46,9 @@ export class HiveStore {
       throw error;
     }
     try {
-      this.#hives = hiveFile.parse(JSON.parse(text)).hives.map(settle);
+      const saved = hiveFile.parse(JSON.parse(text));
+      const hives = saved.hives.map(settle);
+      this.#use(saved.bots ? { hives, bots: saved.bots } : collectBots(hives));
     } catch {
       // 读不懂的数据不能覆盖掉，改名留给用户。
       const backup = `${this.file}.corrupt-${Date.now()}`;
@@ -50,7 +61,7 @@ export class HiveStore {
   /** 重新读一遍 SOUL.md，用户可能在别处改过。没有这个文件的 Bot 补上一份。 */
   syncSouls(): Promise<void> {
     const next = this.#queue.then(async () => {
-      for (const bee of ownBees(this.#hives)) {
+      for (const bee of this.#bots) {
         const soul = await this.souls.read(bee.id);
         if (soul === null) await this.souls.write(bee.id, bee.instructions);
         else if (soul !== bee.instructions) this.#setSoul(bee.id, soul);
@@ -61,21 +72,28 @@ export class HiveStore {
     return next.catch(() => undefined);
   }
 
+  #use({ hives, bots }: HiveData): void {
+    this.#hives = hives;
+    this.#bots = bots;
+  }
+
+  #write(): Promise<void> {
+    return writeJson(this.file, { version: 1, hives: this.#hives, bots: this.#bots });
+  }
+
   /** 找不到这个 Bot，或它是示例时返回 `null`。 */
   soulPath(beeId: unknown): string | null {
-    const bee = ownBees(this.#hives).find((candidate) => candidate.id === beeId);
+    const bee = this.#bots.find((candidate) => candidate.id === beeId);
     return bee ? this.souls.pathOf(bee.id) : null;
   }
 
   #setSoul(beeId: string, soul: string): void {
-    this.#hives = this.#hives.map((hive) => ({
-      ...hive,
-      bees: hive.bees.map((bee) =>
-        bee.id === beeId
-          ? { ...bee, instructions: soul, role: summarizeSoul(soul) || bee.role }
-          : bee,
-      ),
-    }));
+    const role = summarizeSoul(soul);
+    const change = { instructions: soul, ...(role ? { role } : {}) };
+    this.#use({
+      bots: this.#bots.map((bot) => (bot.id === beeId ? { ...bot, ...change } : bot)),
+      hives: updateMember(this.#hives, beeId, change),
+    });
   }
 
   /** 会话运行时更新 Bot 的状态。只改内存，下次保存时一并写入。 */
@@ -105,7 +123,7 @@ export class HiveStore {
       this.#hives = this.#hives.map((hive) =>
         hive.id === hiveId ? { ...hive, waggle: [...hive.waggle, entry] } : hive,
       );
-      await writeJson(this.file, { version: 1, hives: this.#hives });
+      await this.#write();
     });
     this.#queue = next.catch((error) => console.error('Failed to record a message', error));
     return next.catch(() => undefined);
@@ -118,9 +136,9 @@ export class HiveStore {
   }
 
   /** 写入有变化的角色定义，返回已经移除的 Bot。 */
-  async #saveSouls(previous: Hive[], next: Hive[]): Promise<string[]> {
-    const before = new Map(ownBees(previous).map((bee) => [bee.id, bee.instructions]));
-    for (const bee of ownBees(next)) {
+  async #saveSouls(previous: Bot[], next: Bot[]): Promise<string[]> {
+    const before = new Map(previous.map((bee) => [bee.id, bee.instructions]));
+    for (const bee of next) {
       if (before.get(bee.id) !== bee.instructions) {
         await this.souls.write(bee.id, bee.instructions);
       }
@@ -136,31 +154,45 @@ export class HiveStore {
       return { ok: false, message: '请重新选择项目文件夹' };
     }
     const now = new Date().toISOString();
-    const previous = this.#hives;
+    const previous: HiveData = { hives: this.#hives, bots: this.#bots };
     try {
-      const { hives, hiveId, audit } = reduce(previous, parsed.data, { now, newId: randomUUID });
+      const next = reduce(previous, parsed.data, { now, newId: randomUUID });
       // 马上换成新数据，等待写盘期间会话对 Bot 状态的更新才不会丢。
-      this.#hives = hives;
+      this.#use(next);
       // 先记审计：宁可多一条没生效的记录，也不能有没记录的改动。
-      await this.audit.append({ hiveId, at: now, actor: 'user', action: audit, basis: '你的操作' });
-      const removed = await this.#saveSouls(previous, hives);
-      await writeJson(this.file, { version: 1, hives });
+      for (const hiveId of next.auditTo) {
+        const entry = { actor: 'user', action: next.audit, basis: '你的操作' };
+        await this.audit.append({ hiveId, at: now, ...entry });
+      }
+      const removed = await this.#saveSouls(previous.bots, next.bots);
+      await this.#write();
       for (const beeId of removed) {
         await this.souls.remove(beeId).catch((error) => console.error(error));
       }
-      return { ok: true, hives: this.#hives, hiveId };
+      return { ok: true, hives: this.#hives, bots: this.#bots, id: next.id };
     } catch (error) {
       if (error instanceof HiveError) return { ok: false, message: error.message };
-      this.#hives = previous;
+      this.#use(previous);
       console.error('Failed to apply hive action', error);
       return { ok: false, message: '没能保存到磁盘，请检查磁盘空间和权限' };
     }
   }
 }
 
-/** 示例 Bot 不能执行工作，不给它们建文件。 */
-function ownBees(hives: Hive[]): Bee[] {
-  return hives.filter((hive) => !hive.sample).flatMap((hive) => hive.bees);
+/** 旧数据的 Bot 只存在项目里，收集成独立的 Bot。不同项目里重名的加上编号。 */
+function collectBots(hives: Hive[]): HiveData {
+  const bots: Bot[] = [];
+  let renamed = hives;
+  for (const bee of hives.filter((hive) => !hive.sample).flatMap((hive) => hive.bees)) {
+    let name = bee.name;
+    for (let number = 2; bots.some((bot) => bot.name === name); number += 1) {
+      name = `${bee.name.slice(0, 36)}-${number}`;
+    }
+    const { id, instructions, icon, runtimeId, model, role } = bee;
+    bots.push({ id, name, instructions, icon, runtimeId, model, role });
+    if (name !== bee.name) renamed = updateMember(renamed, id, { name });
+  }
+  return { hives: renamed, bots };
 }
 
 /** 旧数据的角色和职责说明是分开的两项，合成一份角色定义。 */

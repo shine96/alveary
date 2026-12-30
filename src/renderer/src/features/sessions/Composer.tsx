@@ -48,7 +48,8 @@ export function Composer({
   running,
   providers,
 }: ComposerProps) {
-  const [draft, setDraft] = useState(drafts.get(threadId) ?? EMPTY);
+  const draftKey = `${hiveId}/${threadId}`;
+  const [draft, setDraft] = useState(drafts.get(draftKey) ?? EMPTY);
   const [images, setImages] = useState<(ImageInput & { key: string })[]>([]);
   const [skill, setSkill] = useState<Skill | null>(null);
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -62,7 +63,7 @@ export function Composer({
 
   const change = (patch: Partial<Draft>) => {
     const next = { ...draft, ...patch };
-    drafts.set(threadId, next);
+    drafts.set(draftKey, next);
     setDraft(next);
   };
 

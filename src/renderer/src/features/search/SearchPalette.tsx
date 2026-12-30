@@ -1,20 +1,21 @@
-import type { Hive } from '@shared/hive';
+import type { Bot, Hive } from '@shared/hive';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import type { Navigate } from '../../routes';
 import { type SearchResult, search } from './match';
 
 interface SearchPaletteProps {
   hive: Hive | undefined;
+  bots: Bot[];
   onNavigate: Navigate;
   onClose(): void;
 }
 
-export function SearchPalette({ hive, onNavigate, onClose }: SearchPaletteProps) {
+export function SearchPalette({ hive, bots, onNavigate, onClose }: SearchPaletteProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const listId = useId();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const results = search(hive, query);
+  const results = search(hive, bots, query);
 
   useEffect(() => {
     const dialog = ref.current;

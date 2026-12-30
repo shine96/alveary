@@ -12,9 +12,16 @@ interface ProjectHeaderProps {
   view: ViewId;
   dispatch: Dispatch;
   navigate: Navigate;
+  onEditMembers(): void;
 }
 
-export function ProjectHeader({ hive, view, dispatch, navigate }: ProjectHeaderProps) {
+export function ProjectHeader({
+  hive,
+  view,
+  dispatch,
+  navigate,
+  onEditMembers,
+}: ProjectHeaderProps) {
   const [editing, setEditing] = useState(false);
   const lead = leadOf(hive);
   const waiting = hive.decisions.filter((item) => decisionStatus(item) === 'waiting').length;
@@ -71,6 +78,11 @@ export function ProjectHeader({ hive, view, dispatch, navigate }: ProjectHeaderP
           >
             {hive.paused ? '继续' : '暂停'}
           </button>
+          {!hive.sample && (
+            <button type="button" className="button" onClick={onEditMembers}>
+              选择 Bot
+            </button>
+          )}
           <button type="button" className="button" onClick={() => setEditing(true)}>
             项目设置
           </button>

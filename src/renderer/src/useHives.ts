@@ -1,7 +1,7 @@
-import type { Hive, HiveAction } from '@shared/hive';
+import type { Bot, Hive, HiveAction } from '@shared/hive';
 import { createContext, useCallback, useEffect, useState } from 'react';
 
-/** 执行一项改动。成功时返回受影响的蜂巢 id，失败时返回 `null`，原因放进 `NoticeContext`。 */
+/** 执行一项改动。成功时返回受影响的项目或 Bot 的 id，失败时返回 `null`，原因放进 `NoticeContext`。 */
 export type Dispatch = (action: HiveAction) => Promise<string | null>;
 
 export const NoticeContext = createContext<string | null>(null);
@@ -9,6 +9,7 @@ export const NoticeContext = createContext<string | null>(null);
 export function useHives() {
   /** `null` 表示还在读取。 */
   const [hives, setHives] = useState<Hive[] | null>(null);
+  const [bots, setBots] = useState<Bot[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => window.alveary.onHivesChanged(setHives), []);
@@ -16,6 +17,7 @@ export function useHives() {
   useEffect(() => {
     void window.alveary.loadHives().then((snapshot) => {
       setHives(snapshot.hives);
+      setBots(snapshot.bots);
       if (snapshot.corruptBackup) {
         setNotice(`项目数据读不出来，已重新开始。原文件保存在 ${snapshot.corruptBackup}`);
       }
@@ -25,7 +27,10 @@ export function useHives() {
   // 用户可能切出去改了 SOUL.md，回来时重新读。
   useEffect(() => {
     const reload = () =>
-      void window.alveary.loadHives().then((snapshot) => setHives(snapshot.hives));
+      void window.alveary.loadHives().then((snapshot) => {
+        setHives(snapshot.hives);
+        setBots(snapshot.bots);
+      });
     window.addEventListener('focus', reload);
     return () => window.removeEventListener('focus', reload);
   }, []);
@@ -38,10 +43,11 @@ export function useHives() {
     }
     setNotice(null);
     setHives(result.hives);
-    return result.hiveId;
+    setBots(result.bots);
+    return result.id;
   }, []);
 
   const dismissNotice = useCallback(() => setNotice(null), []);
 
-  return { hives, dispatch, notice, dismissNotice };
+  return { hives, bots, dispatch, notice, dismissNotice };
 }

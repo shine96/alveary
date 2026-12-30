@@ -63,19 +63,21 @@ export function HiveCanvas({ hive, selectedId, onSelect, onAdd }: HiveCanvasProp
             </span>
           </button>
         ))}
-        <button
-          type="button"
-          className="cell cell-add"
-          style={{ left: addOrigin?.x, top: addOrigin?.y }}
-          onClick={onAdd}
-        >
-          <svg viewBox="0 0 188 162" aria-hidden="true">
-            <polygon className="cell-body" points="53,12 135,12 175,81 135,150 53,150 13,81" />
-          </svg>
-          <span className="cell-text">
-            <strong>新建 Bot</strong>
-          </span>
-        </button>
+        {!hive.sample && (
+          <button
+            type="button"
+            className="cell cell-add"
+            style={{ left: addOrigin?.x, top: addOrigin?.y }}
+            onClick={onAdd}
+          >
+            <svg viewBox="0 0 188 162" aria-hidden="true">
+              <polygon className="cell-body" points="53,12 135,12 175,81 135,150 53,150 13,81" />
+            </svg>
+            <span className="cell-text">
+              <strong>选择 Bot</strong>
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

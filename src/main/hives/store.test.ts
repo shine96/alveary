@@ -35,9 +35,11 @@ describe('HiveStore', () => {
   const run = async (action: HiveAction) => {
     const result = await store.dispatch(action);
     if (!result.ok) throw new Error(result.message);
-    const hive = result.hives.find((candidate) => candidate.id === result.hiveId);
-    return { hiveId: result.hiveId, hive };
+    const hive = result.hives.find((candidate) => candidate.id === result.id);
+    return { id: result.id, hiveId: result.id, hive };
   };
+  const createBot = async (extra: Partial<BeeProfile> = {}) =>
+    (await run({ type: 'bot.create', profile: { ...profile, ...extra } })).id;
   const create = async () =>
     (await run({ type: 'hive.create', name: 'H', folder: '/picked' })).hiveId;
 
@@ -51,10 +53,10 @@ describe('HiveStore', () => {
 
   it('persists hives across restarts and audits each change', async () => {
     const hiveId = await create();
-    await run({ type: 'bee.add', hiveId, profile });
+    await run({ type: 'hive.setBees', hiveId, beeIds: [await createBot()] });
     expect((await open()).snapshot).toEqual(store.snapshot);
     expect((await audit.list(hiveId)).map((entry) => entry.action)).toEqual([
-      '添加 Bot“Scout”',
+      '项目成员改为：Scout',
       '创建项目“H”',
     ]);
   });
@@ -63,27 +65,30 @@ describe('HiveStore', () => {
     const soulOf = (beeId: string) => join(directory, 'bots', beeId, 'SOUL.md');
     const add = async () => {
       const hiveId = await create();
-      const { hive } = await run({ type: 'bee.add', hiveId, profile });
-      return { hiveId, beeId: hive?.bees[0]?.id ?? '' };
+      const beeId = await createBot();
+      await run({ type: 'hive.setBees', hiveId, beeIds: [beeId] });
+      return { hiveId, beeId };
     };
     const bee = (from: HiveStore) => from.snapshot.hives[0]?.bees[0];
 
     it('is written for a new bee, updated with it and removed with it', async () => {
-      const { hiveId, beeId } = await add();
+      const { beeId } = await add();
       expect(await readFile(soulOf(beeId), 'utf8')).toBe(`${profile.instructions}\n`);
       expect(bee(store)?.role).toBe('Research');
       const changed = { ...profile, instructions: '# Review\nBe strict.' };
-      await run({ type: 'bee.update', hiveId, beeId, profile: changed });
+      await run({ type: 'bot.update', botId: beeId, profile: changed });
       expect(await readFile(soulOf(beeId), 'utf8')).toBe('# Review\nBe strict.\n');
       expect(bee(store)?.role).toBe('Review');
-      await run({ type: 'bee.remove', hiveId, beeId });
+      await run({ type: 'bot.remove', botId: beeId });
       expect(await readdir(join(directory, 'bots'))).toEqual([]);
+      expect(store.snapshot).toMatchObject({ bots: [], hives: [{ bees: [] }] });
     });
 
-    it('removes the files of every bee with the project', async () => {
-      const { hiveId } = await add();
+    it('stays when the project is removed', async () => {
+      const { hiveId, beeId } = await add();
       await run({ type: 'hive.remove', hiveId });
-      expect(await readdir(join(directory, 'bots'))).toEqual([]);
+      expect(store.snapshot).toMatchObject({ hives: [], bots: [{ id: beeId }] });
+      expect(await readFile(soulOf(beeId), 'utf8')).toContain('Research');
     });
 
     it('picks up edits the user made to the file', async () => {
@@ -98,6 +103,7 @@ describe('HiveStore', () => {
     it('is created for bees saved by an older version', async () => {
       const { beeId } = await add();
       const saved = JSON.parse(await readFile(file, 'utf8'));
+      delete saved.bots;
       Object.assign(saved.hives[0].bees[0], { role: 'Coding', instructions: 'Small changes.' });
       await writeFile(file, JSON.stringify(saved));
       await rm(join(directory, 'bots'), { recursive: true });
@@ -108,9 +114,8 @@ describe('HiveStore', () => {
     });
 
     it('is required and never escapes its folder', async () => {
-      const hiveId = await create();
       for (const instructions of ['  ', '# ---']) {
-        const action = { type: 'bee.add', hiveId, profile: { ...profile, instructions } };
+        const action = { type: 'bot.create', profile: { ...profile, instructions } };
         expect(await store.dispatch(action)).toMatchObject({ ok: false });
       }
       expect(() => new SoulStore(directory).pathOf('../x')).toThrow();
@@ -133,14 +138,15 @@ describe('HiveStore', () => {
 
   it('refuses malformed actions, unknown agents and duplicate names', async () => {
     const hiveId = await create();
-    await run({ type: 'bee.add', hiveId, profile });
+    await createBot();
     for (const action of [
       null,
       { type: 'hive.explode' },
       { type: 'waggle.post', hiveId, to: 'hive', text: '   ' },
       { type: 'waggle.post', hiveId, to: 'nobody', text: 'hi' },
-      { type: 'bee.add', hiveId, profile },
-      { type: 'bee.add', hiveId, profile: { ...profile, name: 'B', runtimeId: 'rm -rf' } },
+      { type: 'bot.create', profile },
+      { type: 'hive.setBees', hiveId, beeIds: ['nobody'] },
+      { type: 'bot.create', profile: { ...profile, name: 'B', runtimeId: 'rm -rf' } },
     ]) {
       expect(await store.dispatch(action)).toMatchObject({ ok: false });
     }
@@ -181,26 +187,67 @@ describe('HiveStore', () => {
     expect((await open()).snapshot.corruptBackup).toBeUndefined();
   });
 
-  it('stops waiting for a removed bee and disables its private memories', async () => {
-    const { hiveId } = await run({ type: 'hive.createSample' });
-    await run({ type: 'bee.remove', hiveId, beeId: 'guard-01' });
-    const { hive } = await run({ type: 'bee.remove', hiveId, beeId: 'scribe-01' });
-    expect(hive?.decisions[0]?.votes.map((vote) => vote.beeId)).toEqual([
-      'forager-b',
-      'forager-a',
-      'scout-01',
-      'scribe-01',
+  it('keeps a bot in several projects in step, with a status of its own in each', async () => {
+    const [one, two] = [await create(), await create()];
+    const botId = await createBot();
+    for (const hiveId of [one, two]) await run({ type: 'hive.setBees', hiveId, beeIds: [botId] });
+    store.setBeeStatus(one, botId, { status: 'running', activity: 'a' });
+    await run({ type: 'bot.update', botId, profile: { ...profile, model: 'x:y' } });
+    expect(store.snapshot.hives.map((hive) => hive.bees[0])).toMatchObject([
+      { model: 'x:y', status: 'running' },
+      { model: 'x:y', status: 'idle' },
     ]);
-    const memory = hive?.memories.find((candidate) => candidate.scope === 'scribe-01');
+    // 重新设置成员时，已经在的 Bot 保留状态。
+    await run({
+      type: 'hive.setBees',
+      hiveId: one,
+      beeIds: [await createBot({ name: 'N' }), botId],
+    });
+    expect(store.snapshot.hives[0]?.bees).toMatchObject([{ name: 'N' }, { status: 'running' }]);
+    expect((await audit.list(two))[0]?.action).toBe('修改 Bot“Scout”');
+  });
+
+  it('collects bots from projects saved by an older version', async () => {
+    const [one, two] = [await create(), await create()];
+    const first = await createBot();
+    const second = await createBot({ name: 'Other' });
+    await run({ type: 'hive.setBees', hiveId: one, beeIds: [first] });
+    await run({ type: 'hive.setBees', hiveId: two, beeIds: [second] });
+    await run({ type: 'hive.createSample' });
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    delete saved.bots;
+    saved.hives[1].bees[0].name = 'Scout';
+    await writeFile(file, JSON.stringify(saved));
+    const { snapshot } = await open();
+    expect(snapshot.bots.map(({ id, name }) => [id, name])).toEqual([
+      [first, 'Scout'],
+      [second, 'Scout-2'],
+    ]);
+    expect(snapshot.hives[1]?.bees[0]?.name).toBe('Scout-2');
+  });
+
+  it('stops waiting for a bot that left and disables its private memories', async () => {
+    const hiveId = await create();
+    const botId = await createBot();
+    await run({ type: 'hive.setBees', hiveId, beeIds: [botId] });
+    const decision = { title: 'T', detail: '', needsUser: false };
+    await run({ type: 'decision.propose', hiveId, ...decision });
+    const content = { kind: 'fact' as const, title: 'M', body: '', source: '', scope: botId };
+    await run({ type: 'memory.add', hiveId, content });
+    const { hive } = await run({ type: 'hive.setBees', hiveId, beeIds: [] });
+    expect(hive?.decisions[0]?.votes).toEqual([]);
+    const [memory] = hive?.memories ?? [];
     expect(memory?.enabled).toBe(false);
-    expect(
-      await store.dispatch({
-        type: 'memory.setEnabled',
-        hiveId,
-        memoryId: memory?.id,
-        enabled: true,
-      }),
-    ).toMatchObject({ ok: false });
+    const enable = { type: 'memory.setEnabled', hiveId, memoryId: memory?.id, enabled: true };
+    expect(await store.dispatch(enable)).toMatchObject({ ok: false });
+    expect(store.snapshot.bots).toHaveLength(1);
+  });
+
+  it('does not change the members of the sample project', async () => {
+    const { hiveId } = await run({ type: 'hive.createSample' });
+    expect(store.snapshot.bots).toEqual([]);
+    const action = { type: 'hive.setBees', hiveId, beeIds: [] };
+    expect(await store.dispatch(action)).toMatchObject({ ok: false });
   });
 
   it('sets a corrupt file aside instead of overwriting it', async () => {

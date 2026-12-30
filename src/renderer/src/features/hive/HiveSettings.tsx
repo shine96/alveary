@@ -27,10 +27,10 @@ export function HiveSettings({ hive, dispatch, onClose }: HiveSettingsProps) {
         onClose={() => setRemoving(false)}
       >
         <p>
-          会删除它的 {hive.bees.length} 个 Bot、{hive.waggle.length} 条通信、
+          会删除它的 {hive.waggle.length} 条通信、
           {hive.memories.length} 条记忆和 {hive.decisions.length} 项决策，不能恢复。
         </p>
-        <p className="muted">项目文件夹里的文件不受影响，审计记录也会保留。</p>
+        <p className="muted">Bot 和项目文件夹里的文件不受影响，审计记录也会保留。</p>
       </Modal>
     );
   }

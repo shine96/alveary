@@ -46,6 +46,10 @@ const RULE_NAME: Record<Exclude<Ruling['rule'], keyof typeof RULES>, string> = {
   internal: '内部操作',
 };
 
+/** 同一个 Bot 可以在几个项目里，各有各的单独对话。 */
+const threadKey = ({ hiveId, threadId }: Pick<Session, 'hiveId' | 'threadId'>) =>
+  `${hiveId}/${threadId}`;
+
 function ruleName(rule: Ruling['rule']): string {
   return rule in RULES
     ? RULES[rule as keyof typeof RULES].label
@@ -116,7 +120,8 @@ export class SessionManager {
     const problem = this.#problemWith(bees);
     if (problem) return problem;
 
-    let thread = this.#threads.get(input.threadId);
+    const key = threadKey(input);
+    let thread = this.#threads.get(key);
     if (!thread) {
       thread = {
         hiveId: hive.id,
@@ -125,7 +130,7 @@ export class SessionManager {
         items: [],
         resume: new Map(),
       };
-      this.#threads.set(input.threadId, thread);
+      this.#threads.set(key, thread);
     }
     const run: Run = {
       abort: new AbortController(),
@@ -150,7 +155,10 @@ export class SessionManager {
   }
 
   stop(threadId: string): void {
-    this.#threads.get(threadId)?.run?.abort.abort();
+    // 一个 Bot 同一时间只在一个项目里执行，所以不会停错。
+    for (const thread of this.#threads.values()) {
+      if (thread.threadId === threadId) thread.run?.abort.abort();
+    }
   }
 
   /** 项目数据变化后，停掉已暂停的项目和用到已删除 Bot 的工作。 */
@@ -161,7 +169,7 @@ export class SessionManager {
       const lostBee = [...(thread.run?.beeIds ?? [])].some((id) => !beeIds.has(id));
       if (!hive || hive.paused || lostBee) thread.run?.abort.abort();
       if (thread.threadId !== hive?.id && !beeIds.has(thread.threadId)) {
-        this.#threads.delete(thread.threadId);
+        this.#threads.delete(threadKey(thread));
       }
     }
   }

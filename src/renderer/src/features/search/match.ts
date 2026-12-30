@@ -1,4 +1,4 @@
-import type { Hive } from '@shared/hive';
+import type { Bot, Hive } from '@shared/hive';
 import { nameOf } from '../../format';
 import { PROJECT_VIEWS, SETTINGS_VIEWS, type ViewId } from '../../routes';
 
@@ -23,7 +23,7 @@ export interface SearchResult {
 const PER_GROUP = 5;
 
 /** 没输入内容时只列页面。 */
-export function search(hive: Hive | undefined, query: string): SearchResult[] {
+export function search(hive: Hive | undefined, bots: Bot[], query: string): SearchResult[] {
   const pages: SearchResult[] = [...PROJECT_VIEWS, ...SETTINGS_VIEWS].map((view) => ({
     key: view.id,
     group: '页面',
@@ -43,7 +43,7 @@ export function search(hive: Hive | undefined, query: string): SearchResult[] {
   });
   const groups: SearchResult[][] = [
     pages,
-    hive?.bees.map((bee) => item('bee', 'Bot', bee.id, bee.name, bee.role)) ?? [],
+    bots.map((bot) => item('bot', 'Bot', bot.id, bot.name, bot.role)),
     hive?.memories.map((memory) => item('comb', '记忆', memory.id, memory.title, memory.body)) ??
       [],
     hive?.decisions.map((decision) =>

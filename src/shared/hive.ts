@@ -38,12 +38,16 @@ const beeProfile = {
   model: paragraph(260),
 };
 
-/** 蜂巢里的一个工作角色。它由某个代理驱动，但不等于那个代理。 */
-const bee = z.object({
+/** 用户建立的 Bot，不属于某个项目。它由某个代理驱动，但不等于那个代理。 */
+const bot = z.object({
   id,
   ...beeProfile,
   /** 从角色定义里取的一句话，用来显示。 */
   role: line(40),
+});
+
+/** 加入项目的 Bot。资料和 `bots` 里的保持一致，状态各个项目分开记。 */
+const bee = bot.extend({
   status: z.enum(['running', 'waiting', 'idle', 'failed']),
   /** 一句话说明它此刻在做什么。 */
   activity: z.string(),
@@ -135,9 +139,15 @@ const hive = z.object({
   honey: honey.optional(),
 });
 
-export const hiveFile = z.object({ version: z.literal(1), hives: z.array(hive) });
+export const hiveFile = z.object({
+  version: z.literal(1),
+  hives: z.array(hive),
+  /** 0.0.0006 以前 Bot 只存在项目里，没有这一项。 */
+  bots: z.array(bot).optional(),
+});
 
 export type BeeIcon = z.infer<typeof beeIcon>;
+export type Bot = z.infer<typeof bot>;
 export type Bee = z.infer<typeof bee>;
 export type BeeStatus = Bee['status'];
 export type BeeProfile = Pick<Bee, keyof typeof beeProfile>;
@@ -169,9 +179,11 @@ export const hiveAction = z.discriminatedUnion('type', [
     mode: z.enum(['orchestrate', 'hive']),
   }),
   z.object({ type: z.literal('hive.setLead'), ...on, beeId: id }),
-  z.object({ type: z.literal('bee.add'), ...on, profile: beeInput }),
-  z.object({ type: z.literal('bee.update'), ...on, beeId: id, profile: beeInput }),
-  z.object({ type: z.literal('bee.remove'), ...on, beeId: id }),
+  /** 决定哪些 Bot 在这个项目里干活。 */
+  z.object({ type: z.literal('hive.setBees'), ...on, beeIds: z.array(id).max(100) }),
+  z.object({ type: z.literal('bot.create'), profile: beeInput }),
+  z.object({ type: z.literal('bot.update'), botId: id, profile: beeInput }),
+  z.object({ type: z.literal('bot.remove'), botId: id }),
   z.object({ type: z.literal('waggle.post'), ...on, to: id, text: line(4000) }),
   z.object({ type: z.literal('memory.add'), ...on, content: z.object(memoryContent) }),
   z.object({

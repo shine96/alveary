@@ -1,7 +1,7 @@
 import type { DetectedRuntime } from './agents';
 import type { AuditEntry } from './audit';
 import type { ComputerPermissions, PrivacyPane } from './computer';
-import type { Hive, HiveAction } from './hive';
+import type { Bot, Hive, HiveAction } from './hive';
 import type { ModelsResult, Provider, ProviderDraft, SaveProviderResult } from './providers';
 import type { PromptInput, Session, Skill } from './session';
 import type { Settings } from './settings';
@@ -44,13 +44,14 @@ export const IPC_EVENT = {
 
 export interface HivesSnapshot {
   hives: Hive[];
+  bots: Bot[];
   /** 数据文件损坏时，原文件改名保存到了这里。 */
   corruptBackup?: string;
 }
 
 /** 失败原因是给用户看的中文，不是异常堆栈。 */
 export type DispatchResult =
-  { ok: true; hives: Hive[]; hiveId: string } | { ok: false; message: string };
+  { ok: true; hives: Hive[]; bots: Bot[]; id: string } | { ok: false; message: string };
 
 /** preload 暴露给界面的全部能力，也就是 `window.alveary`。 */
 export interface AlvearyApi {

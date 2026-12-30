@@ -17,12 +17,14 @@ Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群
 
 已经可用：
 
-- 新建和管理项目，添加、编辑、移除 Bot，附一个示例项目
+- 新建项目和 Bot。Bot 独立于项目，有自己的描述（`SOUL.md`）和模型，可以加入几个项目
+- 附一个示例项目
 - Waggle 留言，Comb 记忆库，Quorum 决策与批准
 - Propolis 权限规则，以及可以导出 CSV 的审计记录
 - 把一件事交给整个团队：编排模式由负责人拆分派活，蜂巢模式由 Bot 自己认领、互相通信
 - 也可以单独和一个 Bot 对话。由 Claude Code 执行工作，敏感操作先问你
 - 输入框支持 skill（输入 `/`）、模型、思考程度和图片
+- 关闭窗口后在后台继续执行，Windows 从托盘图标打开
 - 用 ⌘K 搜索 Bot、记忆、通信和决策
 - 接入各大模型厂商：Anthropic、OpenAI、Gemini、Grok、DeepSeek、通义千问、Kimi、智谱、豆包、MiniMax、混元、千帆、小米 MiMo、阶跃星辰、硅基流动、OpenRouter，也可以添加自定义供应商
 - 密钥加密保存在本机，Bot 读不到
@@ -65,7 +67,7 @@ npm run dev
 - **自定义供应商**：在同一页填写接口地址，支持 Claude 和 OpenAI 兼容格式，例如 [magpie](https://github.com/yetone/magpie)、Ollama 或公司内部的网关。
 - **Claude Code 账号**：这台电脑上已经登录 Claude Code 的话，不用设置。
 
-所有数据都保存在本机的应用数据目录里：项目在 `hives.json`，每个 Bot 的角色定义在 `bots/` 下各自的 `SOUL.md`，审计记录在 `audit.jsonl`，加密后的密钥在 `providers.json`。
+所有数据都保存在本机的应用数据目录里：项目和 Bot 在 `hives.json`，每个 Bot 的角色定义在 `bots/` 下各自的 `SOUL.md`，审计记录在 `audit.jsonl`，加密后的密钥在 `providers.json`。
 
 ## 项目里有什么
 

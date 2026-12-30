@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { IPC_EVENT } from '@shared/ipc';
 import { app, BrowserWindow, net, safeStorage, session } from 'electron';
 import { claudeCodeDriver } from './agents/claude-code';
+import { showWindow, startBackground } from './background';
 import { AuditLog } from './hives/audit-log';
 import { SoulStore } from './hives/soul-store';
 import { HiveStore } from './hives/store';
@@ -17,11 +18,7 @@ import { createWindow } from './window';
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    const [window] = BrowserWindow.getAllWindows();
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
-  });
+  app.on('second-instance', showWindow);
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();
@@ -52,7 +49,7 @@ if (!app.requestSingleInstanceLock()) {
       decrypt: (secret) => safeStorage.decryptString(Buffer.from(secret, 'base64')),
     });
     await Promise.all([settings.load(), hives.load()]);
-    await providers.load(hives.snapshot.hives.flatMap((hive) => hive.bees.map((bee) => bee.model)));
+    await providers.load(hives.snapshot.bots.map((bot) => bot.model));
     // Chromium 的网络栈会用系统代理和系统证书，Node 的不会。
     const send = createSend((url, init) => net.fetch(url as string, init));
     const gateway = new ModelGateway((id) => providers.connect(id), send);
@@ -78,10 +75,6 @@ if (!app.requestSingleInstanceLock()) {
       (state) => broadcast(IPC_EVENT.updateChanged, state),
     );
     registerIpc({ settings, providers, send, hives, audit, pickedFolders, sessions, updater });
-    createWindow(settings.value.theme);
-
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(settings.value.theme);
-    });
+    startBackground(() => createWindow(settings.value.theme));
   });
 }

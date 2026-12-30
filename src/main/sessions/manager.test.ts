@@ -75,6 +75,14 @@ describe('SessionManager', () => {
     vi.waitFor(() => expect(session(manager).running).toBe(false));
   const beeStatus = () => store.snapshot.hives[0]?.bees[0]?.status;
 
+  const addBee = async (profile: object) => {
+    const created = await store.dispatch({ type: 'bot.create', profile });
+    if (!created.ok) throw new Error(created.message);
+    const members = store.snapshot.hives.find((hive) => hive.id === hiveId)?.bees ?? [];
+    const beeIds = [...members.map((bee) => bee.id), created.id];
+    await store.dispatch({ type: 'hive.setBees', hiveId, beeIds });
+  };
+
   beforeEach(async () => {
     folder = await mkdtemp(join(tmpdir(), 'alveary-sessions-'));
     audit = new AuditLog(join(folder, 'audit.jsonl'));
@@ -86,17 +94,13 @@ describe('SessionManager', () => {
     );
     executed = [];
     const created = await store.dispatch({ type: 'hive.create', name: 'H', folder });
-    hiveId = created.ok ? created.hiveId : '';
-    await store.dispatch({
-      type: 'bee.add',
-      hiveId,
-      profile: {
-        name: 'B',
-        instructions: 'R',
-        icon: 'cube',
-        runtimeId: 'claude-code',
-        model: '',
-      },
+    hiveId = created.ok ? created.id : '';
+    await addBee({
+      name: 'B',
+      instructions: 'R',
+      icon: 'cube',
+      runtimeId: 'claude-code',
+      model: '',
     });
     beeId = store.snapshot.hives[0]?.bees[0]?.id ?? '';
   });
@@ -139,12 +143,31 @@ describe('SessionManager', () => {
     expect(await say(manager)).toContain('已暂停');
   });
 
+  it('keeps the talks of one bot in two projects apart', async () => {
+    const created = await store.dispatch({ type: 'hive.create', name: 'H2', folder });
+    const other = created.ok ? created.id : '';
+    await store.dispatch({ type: 'hive.setBees', hiveId: other, beeIds: [beeId] });
+    const manager = start([run('make')]);
+    await say(manager);
+    const approval = await pending(manager);
+    expect(await say(manager, { hiveId: other })).toContain('还在执行上一件事');
+    expect(manager.list(other)).toEqual([]);
+    manager.answer(approval, true);
+    await finished(manager);
+    expect(await say(manager, { hiveId: other })).toBeNull();
+    await vi.waitFor(() => expect(manager.list(other)).toMatchObject([{ running: true }]));
+    await store.dispatch({ type: 'hive.setBees', hiveId: other, beeIds: [] });
+    manager.reconcile();
+    expect(manager.list(other)).toEqual([]);
+    expect(manager.list(hiveId)).toHaveLength(1);
+  });
+
   it('refuses agents that are not wired up yet', async () => {
     const [bee] = store.snapshot.hives[0]?.bees ?? [];
     if (!bee) throw new Error('No bee');
     const { name, instructions, icon, model } = bee;
     const profile = { name, instructions, icon, model, runtimeId: 'codex' };
-    await store.dispatch({ type: 'bee.update', hiveId, beeId, profile });
+    await store.dispatch({ type: 'bot.update', botId: beeId, profile });
     expect(await say(start([]))).toContain('Codex 还没有接入');
   });
 
@@ -188,7 +211,7 @@ describe('SessionManager', () => {
         runtimeId: 'claude-code',
         model: 'own:model',
       };
-      await store.dispatch({ type: 'bee.add', hiveId, profile });
+      await addBee(profile);
     });
 
     it('orchestrates: the lead assigns work and gets the result back', async () => {

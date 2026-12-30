@@ -51,10 +51,10 @@ export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewP
   if (hive.bees.length === 0) {
     return (
       <main className="page empty">
-        <h2 className="detail-title">先新建 Bot</h2>
-        <p className="muted">每个 Bot 负责一种角色，例如规划、编码或审查，可以一起干活。</p>
+        <h2 className="detail-title">先选择 Bot</h2>
+        <p className="muted">让一个或几个 Bot 加入项目，它们可以一起干活。</p>
         <button type="button" className="button button-primary" onClick={onAddBee}>
-          新建 Bot
+          选择 Bot
         </button>
       </main>
     );
@@ -70,7 +70,7 @@ export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewP
         </div>
       )}
       <Composer
-        key={threadId}
+        key={`${hive.id}/${threadId}`}
         hiveId={hive.id}
         threadId={threadId}
         placeholder={

@@ -3,11 +3,13 @@ import type { Settings, Theme } from '@shared/settings';
 import { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
-import { BeeEditor } from './features/bees/BeeEditor';
 import { BeeHeader } from './features/bees/BeeHeader';
+import { BotView } from './features/bees/BotView';
+import { CreateBot } from './features/bees/CreateBot';
 import { CombView } from './features/comb/CombView';
 import { CreateHive } from './features/hive/CreateHive';
 import { HiveView } from './features/hive/HiveView';
+import { MembersEditor } from './features/hive/MembersEditor';
 import { NoHive } from './features/hive/NoHive';
 import { ProjectHeader } from './features/hive/ProjectHeader';
 import { PropolisView } from './features/propolis/PropolisView';
@@ -23,7 +25,7 @@ import { useSessions } from './useSessions';
 import { useUpdate } from './useUpdate';
 
 export function App({ initialSettings }: { initialSettings: Settings }) {
-  const [place, setPlace] = useState<{ view: ProjectViewId | 'bee'; itemId?: string }>({
+  const [place, setPlace] = useState<{ view: ProjectViewId | 'bee' | 'bot'; itemId?: string }>({
     view: 'chat',
   });
   const [settingsGroup, setSettingsGroup] = useState<SettingsViewId | null>(null);
@@ -31,9 +33,11 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const [autoUpdate, setAutoUpdate] = useState(initialSettings.autoUpdate);
   const [activeId, setActiveId] = useState(initialSettings.activeHiveId);
   const [creating, setCreating] = useState(false);
-  const [addingBee, setAddingBee] = useState(false);
+  /** 新建的 Bot 加入哪个项目，`null` 表示不加入。 */
+  const [creatingBot, setCreatingBot] = useState<{ hiveId: string | null } | null>(null);
+  const [choosingBots, setChoosingBots] = useState(false);
   const [searching, setSearching] = useState(false);
-  const { hives, dispatch, notice, dismissNotice } = useHives();
+  const { hives, bots, dispatch, notice, dismissNotice } = useHives();
   const providers = useProviders();
   const update = useUpdate();
 
@@ -77,20 +81,26 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     if (hiveId) openHive(hiveId);
   }
 
+  /** 一个 Bot 都没有时没什么可选，直接新建。 */
+  function editMembers() {
+    if (hive && bots.length === 0) setCreatingBot({ hiveId: hive.id });
+    else setChoosingBots(true);
+  }
+
+  async function botCreated(botId: string) {
+    const target = hives?.find((candidate) => candidate.id === creatingBot?.hiveId);
+    if (!target) return navigate('bot', botId);
+    const beeIds = [...target.bees.map((bee) => bee.id), botId];
+    await dispatch({ type: 'hive.setBees', hiveId: target.id, beeIds });
+  }
+
   function renderProject(current: Hive) {
     // key 让切换项目或跳到某一项时，页面从干净的状态开始。
     const key = `${current.id}:${place.itemId ?? ''}`;
     const props = { hive: current, dispatch, navigate, initialId: place.itemId };
     switch (place.view) {
       case 'overview':
-        return (
-          <HiveView
-            key={key}
-            hive={current}
-            navigate={navigate}
-            onAddBee={() => setAddingBee(true)}
-          />
-        );
+        return <HiveView key={key} hive={current} navigate={navigate} onAddBee={editMembers} />;
       case 'waggle':
         return <WaggleView key={key} {...props} />;
       case 'comb':
@@ -105,13 +115,29 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             hive={current}
             sessions={sessions}
             providers={providers.list ?? []}
-            onAddBee={() => setAddingBee(true)}
+            onAddBee={editMembers}
           />
         );
     }
   }
 
   function renderPane() {
+    const bot = place.view === 'bot' ? bots.find((one) => one.id === place.itemId) : undefined;
+    if (hives && bot) {
+      return (
+        <BotView
+          key={bot.id}
+          bot={bot}
+          hives={hives}
+          providers={providers.list ?? []}
+          dispatch={dispatch}
+          onChat={(hiveId) => {
+            openHive(hiveId);
+            navigate('bee', bot.id);
+          }}
+        />
+      );
+    }
     if (!hives) return <main className="page" aria-busy="true" />;
     if (!hive) return <NoHive onCreate={() => setCreating(true)} onOpenSample={openSample} />;
 
@@ -119,27 +145,21 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     if (bee) {
       return (
         <div className="pane">
-          <BeeHeader
-            key={bee.id}
-            hive={hive}
-            bee={bee}
-            providers={providers.list ?? []}
-            dispatch={dispatch}
-          />
+          <BeeHeader hive={hive} bee={bee} navigate={navigate} />
           <div className="pane-body">
             <ChatView
               hive={hive}
               bee={bee}
               sessions={sessions}
               providers={providers.list ?? []}
-              onAddBee={() => setAddingBee(true)}
+              onAddBee={editMembers}
             />
           </div>
         </div>
       );
     }
-    // Bot 被移除后，回到项目的对话。
-    const view = place.view === 'bee' ? 'chat' : place.view;
+    // Bot 被删除或移出后，回到项目的对话。
+    const view = place.view === 'bee' || place.view === 'bot' ? 'chat' : place.view;
     return (
       <div className="pane">
         <ProjectHeader
@@ -148,6 +168,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           view={view}
           dispatch={dispatch}
           navigate={navigate}
+          onEditMembers={editMembers}
         />
         <div className="pane-body">{renderProject(hive)}</div>
       </div>
@@ -172,23 +193,37 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             itemId={place.itemId}
             hives={hives ?? []}
             hive={hive}
+            bots={bots}
             update={update}
             onNavigate={navigate}
             onOpenHive={openHive}
             onCreateHive={() => setCreating(true)}
-            onAddBee={() => setAddingBee(true)}
+            onCreateBot={() => setCreatingBot({ hiveId: null })}
           />
           {renderPane()}
         </div>
         {creating && (
           <CreateHive dispatch={dispatch} onCreated={openHive} onClose={() => setCreating(false)} />
         )}
-        {addingBee && hive && (
-          <BeeEditor
+        {choosingBots && hive && !creatingBot && (
+          <MembersEditor
             hive={hive}
+            bots={bots}
+            dispatch={dispatch}
+            onCreateBot={() => {
+              setChoosingBots(false);
+              setCreatingBot({ hiveId: hive.id });
+            }}
+            onClose={() => setChoosingBots(false)}
+          />
+        )}
+        {creatingBot && (
+          <CreateBot
+            bots={bots}
             providers={providers.list ?? []}
             dispatch={dispatch}
-            onClose={() => setAddingBee(false)}
+            onCreated={botCreated}
+            onClose={() => setCreatingBot(null)}
           />
         )}
         {settingsGroup && (
@@ -206,7 +241,12 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
           />
         )}
         {searching && (
-          <SearchPalette hive={hive} onNavigate={navigate} onClose={() => setSearching(false)} />
+          <SearchPalette
+            hive={hive}
+            bots={bots}
+            onNavigate={navigate}
+            onClose={() => setSearching(false)}
+          />
         )}
       </div>
     </NoticeContext>

@@ -17,7 +17,7 @@ function describe(update: UpdateState): string {
     case 'ready':
       return update.kind === 'reload'
         ? `${update.version} 已下载好，只改了界面。更新时 Bot 不会停下，输入框里没发送的内容会清空。`
-        : `${update.version} 已下载好，重启后生效。不重启的话，下次打开时就是新版本。`;
+        : `${update.version} 已下载好，重启后生效。不重启的话，退出应用后再打开就是新版本。`;
     case 'failed':
       return update.message;
   }

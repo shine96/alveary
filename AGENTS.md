@@ -6,6 +6,7 @@
 
 Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**分工完成一项工作，用户负责批准关键决定。
 
+- **Bot 独立于项目**：单独新建，可以加入几个项目。Bee 指加入了某个项目的 Bot。
 - **Bot（Bee）是工作角色**，例如“合规审查”，不是聊天软件机器人。Bot 由某个代理驱动，但不等于那个代理。
 - 蜂巢术语固定，代码和界面都用这一套：
 
@@ -45,7 +46,8 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 改动只有一条路：界面 `dispatch(action)`，主进程校验后交给 `src/main/hives/reducer.ts`。reducer 是纯函数，每项改动都要返回一句审计说明。
 - 新增改动要加：`hiveAction` 里的 schema、reducer 分支、`store.test.ts` 里的测试。
 - 修改持久化结构时要兼容旧的 `hives.json`。读不懂的文件会改名保留，不会被覆盖。
-- Bot 的角色定义存在应用数据目录的 `bots/<Bot id>/SOUL.md`，由 `src/main/hives/soul-store.ts` 读写。以文件为准，`hives.json` 里的 `instructions` 只是最近一次读到的内容。不要挪进项目文件夹，否则 Bot 能改写自己的角色。
+- Bot 列表是 `hives.json` 的 `bots`，项目里的 `bees` 带一份相同的资料，外加这个项目里的状态。改资料要两边一起改，用 `updateMember`。旧文件没有 `bots`，读取时从项目里收集。
+- Bot 的角色定义（界面上叫“描述”）存在应用数据目录的 `bots/<Bot id>/SOUL.md`，由 `src/main/hives/soul-store.ts` 读写。以文件为准，`hives.json` 里的 `instructions` 只是最近一次读到的内容。不要挪进项目文件夹，否则 Bot 能改写自己的角色。
 - 权限档位的安全底线在 `src/shared/rules.ts`，主进程会再校验一次。
 - 项目文件夹只接受用户在系统对话框里选过的路径。
 
@@ -53,7 +55,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 - 界面上“蜂巢”只指蜂巢模式。数据和代码里的 `Hive` 是项目，界面一律写“项目”。
 - 编排模式和蜂巢模式的逻辑在 `src/main/sessions/team.ts`，不依赖具体代理。Bot 之间只通过 `TeamTool` 协作（`assign`、`claim`、`board`、`tell`），由各驱动翻译成代理能调用的工具。
-- 对话按 `threadId` 区分：项目 id 是团队对话，Bot id 是单独对话。一个 Bot 同一时间只在一个对话里执行。
+- 对话按项目和 `threadId` 区分：`threadId` 是项目 id 时是团队对话，是 Bot id 时是在这个项目里单独对话。一个 Bot 同一时间只在一个对话里执行。
 - 每轮都重新生成 Bot 的说明，所以 Claude Code 驱动用 `snapshot: false`。去掉它，中途改职责、记忆或模式就不起作用。
 - skill 由 `src/main/sessions/skills.ts` 读取并放进提示词，不启用代理自己的 skill 机制。
 
@@ -95,7 +97,8 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 ## 界面
 
 - 没有底部状态栏，版本号只放在设置里。Windows 的窗口按钮画在顶栏里，颜色在 `src/main/window.ts`，要和 `tokens.css` 一致。
-- 左侧只有“项目”和“Bot”两块，底部是设置。设置是弹窗，左侧选分组，右侧单独滚动，内容用 `SettingsGroup`。弹窗里不再叠弹窗，编辑供应商直接换掉右侧内容。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。
+- 点关闭只收起窗口，Bot 继续执行，见 `src/main/background.ts`。Windows 用托盘图标重新打开或退出，Mac 用程序坞。
+- 左侧只有“项目”和“Bot”两块，底部是设置。点 Bot 打开它的详情。设置是弹窗，左侧选分组，右侧单独滚动，内容用 `SettingsGroup`。弹窗里不再叠弹窗，编辑供应商直接换掉右侧内容。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。
 - 三套主题：`paper` 暖白纸感（默认）、`cool` 冷灰、`dark` 深色。色值只写在 `src/renderer/src/styles/tokens.css`，新界面要在三套主题下都看过。
 - 颜色有固定含义：蜂蜜金是执行中，陶土色（冷灰主题里是蓝色）是等用户处理，蜡色是空闲。不要只靠颜色表达状态，必须配文字。
 - 品牌色：Honey `#D99A2B`、Honey Deep `#B9771A`、Honey Soft `#F3DDB0`、Wax `#EFE4CF`、Ink `#2B2118`、Paper `#F7F1E6`。

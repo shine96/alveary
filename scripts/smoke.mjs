@@ -68,6 +68,27 @@ const titleBar = windows
       })()`,
     )
   : 'ok';
+// Windows 上点关闭只收起窗口，再次打开应用时恢复显示。
+async function closeAndReopen() {
+  const visibility = () => evaluate(PORT, 'document.visibilityState').catch(() => '应用退出了');
+  const waitFor = async (wanted) => {
+    let state = '';
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      state = await visibility();
+      if (state === wanted) return;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    child.kill();
+    throw new Error(`窗口状态应该是 ${wanted}，实际是 ${state}`);
+  };
+  // 不带 /F 时发送的是关闭窗口的消息，和点关闭按钮一样。
+  execFileSync('taskkill', ['/PID', String(child.pid)]);
+  await waitFor('hidden');
+  spawn(executable, [`--user-data-dir=${profile}`], { stdio: 'ignore' });
+  await waitFor('visible');
+  console.log('关闭后在后台运行，再次打开能恢复');
+}
+if (windows) await closeAndReopen();
 child.kill();
 if (titleBar !== 'ok') throw new Error(`标题栏不对：${titleBar}`);
 if (!text.includes('还没有项目')) throw new Error(`界面没有显示出来：${text.slice(0, 300)}`);

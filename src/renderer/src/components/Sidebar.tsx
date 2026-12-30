@@ -1,4 +1,4 @@
-import type { Hive } from '@shared/hive';
+import type { Bee, Bot, Hive } from '@shared/hive';
 import { decisionStatus, isAsking } from '@shared/quorum';
 import type { UpdateState } from '@shared/update';
 import { statusLabel } from '../features/hive/status';
@@ -10,11 +10,12 @@ interface SidebarProps {
   itemId: string | undefined;
   hives: Hive[];
   hive: Hive | undefined;
+  bots: Bot[];
   update: UpdateState;
   onNavigate: Navigate;
   onOpenHive(hiveId: string): void;
   onCreateHive(): void;
-  onAddBee(): void;
+  onCreateBot(): void;
 }
 
 function hiveState(hive: Hive): { className: string; label: string } {
@@ -29,16 +30,29 @@ function hiveState(hive: Hive): { className: string; label: string } {
     : { className: 'dot', label: '空闲' };
 }
 
+/** Bot 可能在几个项目里，显示最需要留意的那个状态。空闲时返回 `undefined`。 */
+function busyMember(hives: Hive[], botId: string): { hive: Hive; bee: Bee } | undefined {
+  const all = hives.flatMap((hive) =>
+    hive.sample ? [] : hive.bees.filter((bee) => bee.id === botId).map((bee) => ({ hive, bee })),
+  );
+  for (const status of ['waiting', 'running', 'failed']) {
+    const found = all.find(({ bee }) => bee.status === status);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 export function Sidebar({
   view,
   itemId,
   hives,
   hive,
+  bots,
   update,
   onNavigate,
   onOpenHive,
   onCreateHive,
-  onAddBee,
+  onCreateBot,
 }: SidebarProps) {
   return (
     <aside className="sidebar">
@@ -58,7 +72,7 @@ export function Sidebar({
               key={candidate.id}
               type="button"
               className={open ? 'nav-item nav-open' : 'nav-item'}
-              aria-current={open && view !== 'bee' ? 'page' : undefined}
+              aria-current={open && view !== 'bot' ? 'page' : undefined}
               onClick={() => onOpenHive(candidate.id)}
             >
               <span className={state.className} role="img" aria-label={state.label} />
@@ -68,46 +82,39 @@ export function Sidebar({
           );
         })}
       </nav>
-      {hive && (
-        <nav className="sidebar-block" aria-label={`${hive.name} 的 Bot`}>
-          <div className="nav-heading">
-            <h2 className="nav-title">Bot</h2>
-            <button type="button" className="nav-add" onClick={onAddBee} aria-label="新建 Bot">
-              +
-            </button>
-          </div>
-          {hive.bees.length === 0 && <p className="muted small nav-empty">这个项目还没有 Bot。</p>}
-          {hive.bees.map((bee) => (
+      <nav className="sidebar-block" aria-label="Bot">
+        <div className="nav-heading">
+          <h2 className="nav-title">Bot</h2>
+          <button type="button" className="nav-add" onClick={onCreateBot} aria-label="新建 Bot">
+            +
+          </button>
+        </div>
+        {bots.length === 0 && <p className="muted small nav-empty">还没有 Bot。</p>}
+        {bots.map((bot) => {
+          const busy = busyMember(hives, bot.id);
+          return (
             <button
-              key={bee.id}
+              key={bot.id}
               type="button"
               className="nav-item nav-bee"
-              aria-current={view === 'bee' && itemId === bee.id ? 'page' : undefined}
-              title={bee.activity}
-              onClick={() => onNavigate('bee', bee.id)}
+              aria-current={view === 'bot' && itemId === bot.id ? 'page' : undefined}
+              title={busy && `${busy.hive.name}：${busy.bee.activity}`}
+              onClick={() => onNavigate('bot', bot.id)}
             >
-              <BeeGlyph icon={bee.icon} />
+              <BeeGlyph icon={bot.icon} />
               <span className="row-main">
-                <span className="nav-name ellipsis">{bee.name}</span>
-                <span className="muted small ellipsis">{bee.role}</span>
+                <span className="nav-name ellipsis">{bot.name}</span>
+                <span className="muted small ellipsis">{bot.role}</span>
               </span>
-              {bee.status !== 'idle' && (
-                <span className={bee.status === 'waiting' ? 'tag tag-ask' : 'tag'}>
-                  {statusLabel(hive, bee)}
+              {busy && (
+                <span className={busy.bee.status === 'waiting' ? 'tag tag-ask' : 'tag'}>
+                  {statusLabel(busy.hive, busy.bee)}
                 </span>
               )}
             </button>
-          ))}
-        </nav>
-      )}
-      {!hive && (
-        <section className="sidebar-block">
-          <div className="nav-heading">
-            <h2 className="nav-title">Bot</h2>
-          </div>
-          <p className="muted small nav-empty">先新建项目，再新建 Bot。</p>
-        </section>
-      )}
+          );
+        })}
+      </nav>
       <div className="sidebar-foot">
         {update.status === 'ready' && (
           <button type="button" className="button" onClick={() => onNavigate('updates')}>

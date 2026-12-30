@@ -618,9 +618,20 @@ progress::-webkit-progress-value {
   align-items: center;
   margin-bottom: 14px;
 }
-.more-options summary {
-  margin-bottom: 12px;
-  cursor: pointer;
+
+/* Bot 详情 */
+.bot-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.member-list {
+  max-height: 340px;
+  margin-top: 0;
+  overflow-y: auto;
+}
+.member-create {
+  align-self: flex-start;
 }
 
 /* 设置：左侧分组，右侧单独滚动 */
@@ -1121,9 +1132,6 @@ select.chip {
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-}
-.more-options .field + .field {
-  margin-top: 14px;
 }
 .field-label {
   font-weight: 500;

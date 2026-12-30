@@ -1,4 +1,4 @@
-import type { Hive, HiveAction } from '@shared/hive';
+import type { Bee, Bot, Hive, HiveAction } from '@shared/hive';
 import { defaultRules, isLevelAllowed, LEVEL_LABEL, RULES } from '@shared/rules';
 import { summarizeSoul } from '@shared/soul';
 import { TEAM_MODES } from '@shared/team';
@@ -12,16 +12,26 @@ export interface ReducerContext {
   newId(): string;
 }
 
-export interface Reduction {
+export interface HiveData {
   hives: Hive[];
-  hiveId: string;
+  bots: Bot[];
+}
+
+export interface Reduction extends HiveData {
+  /** 改动的项目或 Bot。 */
+  id: string;
   /** 写进审计记录的一句话。 */
   audit: string;
+  /** 记到哪些项目的审计里。 */
+  auditTo: string[];
 }
+
+/** 不属于任何项目的 Bot 改动，审计记在这个 id 下。 */
+const BOTS_AUDIT = 'bots';
 
 type HiveScoped = Exclude<
   HiveAction,
-  { type: 'hive.create' | 'hive.createSample' | 'hive.remove' }
+  { type: 'hive.create' | 'hive.createSample' | 'hive.remove' | `bot.${string}` }
 >;
 
 function find<Item extends { id: string }>(items: Item[], id: string, what: string): Item {
@@ -43,8 +53,16 @@ function assertScope(hive: Hive, scope: string): void {
 }
 
 /** 执行一项改动。纯函数：不读时钟、不碰磁盘，返回新的数据和审计说明。 */
-export function reduce(hives: Hive[], action: HiveAction, context: ReducerContext): Reduction {
+export function reduce(data: HiveData, action: HiveAction, context: ReducerContext): Reduction {
+  const { hives, bots } = data;
   const { now, newId } = context;
+  const done = (id: string, audit: string, change: Partial<HiveData>): Reduction => ({
+    ...data,
+    ...change,
+    id,
+    audit,
+    auditTo: [id],
+  });
   switch (action.type) {
     case 'hive.create': {
       const hive: Hive = {
@@ -62,30 +80,103 @@ export function reduce(hives: Hive[], action: HiveAction, context: ReducerContex
         decisions: [],
         rules: defaultRules(),
       };
-      return { hives: [...hives, hive], hiveId: hive.id, audit: `创建项目“${hive.name}”` };
+      return done(hive.id, `创建项目“${hive.name}”`, { hives: [...hives, hive] });
     }
     case 'hive.createSample': {
       const hive = createSampleHive(context);
-      return { hives: [...hives, hive], hiveId: hive.id, audit: '添加示例项目' };
+      return done(hive.id, '添加示例项目', { hives: [...hives, hive] });
     }
     case 'hive.remove': {
       const hive = find(hives, action.hiveId, '个项目');
-      return {
+      return done(hive.id, `删除项目“${hive.name}”`, {
         hives: hives.filter((candidate) => candidate !== hive),
-        hiveId: hive.id,
-        audit: `删除项目“${hive.name}”`,
+      });
+    }
+    case 'bot.create':
+    case 'bot.update': {
+      const { profile } = action;
+      const role = summarizeSoul(profile.instructions);
+      if (!role) throw new HiveError('描述里没有文字');
+      const botId = action.type === 'bot.update' ? action.botId : undefined;
+      if (bots.some((bot) => bot.name === profile.name && bot.id !== botId)) {
+        throw new HiveError(`已经有一个叫“${profile.name}”的 Bot`);
+      }
+      if (!botId) {
+        const bot: Bot = { ...profile, role, id: newId() };
+        const audit = `新建 Bot“${bot.name}”`;
+        return { ...done(bot.id, audit, { bots: [...bots, bot] }), auditTo: [BOTS_AUDIT] };
+      }
+      find(bots, botId, '个 Bot');
+      const change = { ...profile, role };
+      return {
+        ...done(botId, `修改 Bot“${profile.name}”`, {
+          bots: replace(bots, botId, change),
+          hives: updateMember(hives, botId, change),
+        }),
+        auditTo: [BOTS_AUDIT, ...hivesWith(hives, botId)],
+      };
+    }
+    case 'bot.remove': {
+      const bot = find(bots, action.botId, '个 Bot');
+      return {
+        ...done(bot.id, `删除 Bot“${bot.name}”`, {
+          bots: bots.filter((candidate) => candidate !== bot),
+          hives: hives.map((hive) =>
+            hive.sample
+              ? hive
+              : {
+                  ...hive,
+                  ...withBees(
+                    hive,
+                    hive.bees.filter((bee) => bee.id !== bot.id),
+                  ),
+                },
+          ),
+        }),
+        auditTo: [BOTS_AUDIT, ...hivesWith(hives, bot.id)],
       };
     }
     default: {
       const hive = find(hives, action.hiveId, '个项目');
-      const { change, audit } = reduceHive(hive, action, context);
-      return { hives: replace(hives, hive.id, change), hiveId: hive.id, audit };
+      const { change, audit } = reduceHive(hive, bots, action, context);
+      return done(hive.id, audit, { hives: replace(hives, hive.id, change) });
     }
   }
 }
 
+const hivesWith = (hives: Hive[], botId: string): string[] =>
+  hives
+    .filter((hive) => !hive.sample && hive.bees.some((bee) => bee.id === botId))
+    .map((hive) => hive.id);
+
+/** 把 Bot 的新资料同步到它所在的每个项目。 */
+export function updateMember(hives: Hive[], botId: string, change: Partial<Bot>): Hive[] {
+  return hives.map((hive) =>
+    hive.sample ? hive : { ...hive, bees: replace<Bee>(hive.bees, botId, change) },
+  );
+}
+
+/** 换成新的成员，并清理离开的 Bot 留下的事项。 */
+function withBees(hive: Hive, bees: Bee[]): Pick<Hive, 'bees' | 'decisions' | 'memories'> {
+  const left = new Set(hive.bees.map((bee) => bee.id));
+  for (const bee of bees) left.delete(bee.id);
+  return {
+    bees,
+    // 已投的票保留，没投的不再等它。
+    decisions: hive.decisions.map((decision) => ({
+      ...decision,
+      votes: decision.votes.filter((vote) => !left.has(vote.beeId) || vote.choice !== 'pending'),
+    })),
+    // 只给它用的记忆停用，用户可以改范围后再启用。
+    memories: hive.memories.map((memory) =>
+      left.has(memory.scope) ? { ...memory, enabled: false } : memory,
+    ),
+  };
+}
+
 function reduceHive(
   hive: Hive,
+  bots: Bot[],
   action: HiveScoped,
   { now, newId }: ReducerContext,
 ): { change: Partial<Hive>; audit: string } {
@@ -110,49 +201,18 @@ function reduceHive(
       return { change: { leadId: lead.id }, audit: `让“${lead.name}”当负责人` };
     }
 
-    case 'bee.add':
-    case 'bee.update': {
-      const { profile } = action;
-      const role = summarizeSoul(profile.instructions);
-      if (!role) throw new HiveError('角色定义里没有文字');
-      const beeId = action.type === 'bee.update' ? action.beeId : undefined;
-      if (hive.bees.some((bee) => bee.name === profile.name && bee.id !== beeId)) {
-        throw new HiveError(`已经有一个叫“${profile.name}”的 Bot`);
-      }
-      if (beeId) {
-        find(hive.bees, beeId, '个 Bot');
-        return {
-          change: { bees: replace(hive.bees, beeId, { ...profile, role }) },
-          audit: `修改 Bot“${profile.name}”`,
-        };
-      }
-      const bee = {
-        ...profile,
-        role,
-        id: newId(),
-        status: 'idle' as const,
-        activity: '还没有接到工作',
-      };
-      return { change: { bees: [...hive.bees, bee] }, audit: `添加 Bot“${bee.name}”` };
-    }
-    case 'bee.remove': {
-      const bee = find(hive.bees, action.beeId, '个 Bot');
+    case 'hive.setBees': {
+      if (hive.sample) throw new HiveError('示例项目不能改成员，请新建一个项目');
+      const bees = [...new Set(action.beeIds)].map((beeId): Bee => {
+        const member = hive.bees.find((bee) => bee.id === beeId);
+        if (member) return member;
+        const bot = find(bots, beeId, '个 Bot');
+        return { ...bot, status: 'idle', activity: '还没有接到工作' };
+      });
+      const names = bees.map((bee) => bee.name).join('、');
       return {
-        change: {
-          bees: hive.bees.filter((candidate) => candidate !== bee),
-          // 已投的票保留，没投的不再等它。
-          decisions: hive.decisions.map((decision) => ({
-            ...decision,
-            votes: decision.votes.filter(
-              (vote) => vote.beeId !== bee.id || vote.choice !== 'pending',
-            ),
-          })),
-          // 只给它用的记忆停用，用户可以改范围后再启用。
-          memories: hive.memories.map((memory) =>
-            memory.scope === bee.id ? { ...memory, enabled: false } : memory,
-          ),
-        },
-        audit: `移除 Bot“${bee.name}”`,
+        change: withBees(hive, bees),
+        audit: names ? `项目成员改为：${names}` : '移出全部 Bot',
       };
     }
 
