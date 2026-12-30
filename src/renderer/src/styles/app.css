@@ -572,6 +572,57 @@ progress::-webkit-progress-value {
   background: var(--ask);
 }
 
+/* 新建 Bot */
+.avatar-field {
+  border: 0;
+  padding: 0;
+}
+.avatars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.avatar {
+  position: relative;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.avatar input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.avatar-field legend {
+  margin-bottom: 6px;
+}
+.avatar:has(:checked) {
+  border-color: var(--ink);
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.avatar:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.template-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.more-options summary {
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+
 /* 设置：一页，每组一张列表 */
 .settings > * {
   max-width: 720px;
@@ -1023,6 +1074,9 @@ select.chip {
   flex-direction: column;
   gap: 5px;
   min-width: 0;
+}
+.more-options .field + .field {
+  margin-top: 14px;
 }
 .field-label {
   font-weight: 500;

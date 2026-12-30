@@ -56,7 +56,10 @@ export function registerIpc({
     return saved;
   });
 
-  handle(IPC.loadHives, () => hives.snapshot);
+  handle(IPC.loadHives, async () => {
+    await hives.syncSouls();
+    return hives.snapshot;
+  });
   handle(IPC.dispatch, async (action) => {
     const result = await hives.dispatch(action);
     sessions.reconcile();
@@ -76,6 +79,11 @@ export function registerIpc({
   handle(IPC.revealFolder, (hiveId) => {
     const folder = findHive(hiveId)?.folder;
     if (folder) shell.showItemInFolder(folder);
+  });
+
+  handle(IPC.revealSoul, (beeId) => {
+    const path = hives.soulPath(beeId);
+    if (path) shell.showItemInFolder(path);
   });
 
   handle(IPC.listSessions, (hiveId) => sessions.list(String(hiveId)));

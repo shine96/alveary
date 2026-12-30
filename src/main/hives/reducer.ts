@@ -1,5 +1,6 @@
 import type { Hive, HiveAction } from '@shared/hive';
 import { defaultRules, isLevelAllowed, LEVEL_LABEL, RULES } from '@shared/rules';
+import { summarizeSoul } from '@shared/soul';
 import { TEAM_MODES } from '@shared/team';
 import { createSampleHive } from './sample';
 
@@ -49,7 +50,7 @@ export function reduce(hives: Hive[], action: HiveAction, context: ReducerContex
       const hive: Hive = {
         id: newId(),
         name: action.name,
-        goal: action.goal,
+        goal: '',
         folder: action.folder,
         sample: false,
         paused: false,
@@ -112,6 +113,8 @@ function reduceHive(
     case 'bee.add':
     case 'bee.update': {
       const { profile } = action;
+      const role = summarizeSoul(profile.instructions);
+      if (!role) throw new HiveError('角色定义里没有文字');
       const beeId = action.type === 'bee.update' ? action.beeId : undefined;
       if (hive.bees.some((bee) => bee.name === profile.name && bee.id !== beeId)) {
         throw new HiveError(`已经有一个叫“${profile.name}”的 Bot`);
@@ -119,11 +122,17 @@ function reduceHive(
       if (beeId) {
         find(hive.bees, beeId, '个 Bot');
         return {
-          change: { bees: replace(hive.bees, beeId, profile) },
+          change: { bees: replace(hive.bees, beeId, { ...profile, role }) },
           audit: `修改 Bot“${profile.name}”`,
         };
       }
-      const bee = { ...profile, id: newId(), status: 'idle' as const, activity: '还没有接到工作' };
+      const bee = {
+        ...profile,
+        role,
+        id: newId(),
+        status: 'idle' as const,
+        activity: '还没有接到工作',
+      };
       return { change: { bees: [...hive.bees, bee] }, audit: `添加 Bot“${bee.name}”` };
     }
     case 'bee.remove': {

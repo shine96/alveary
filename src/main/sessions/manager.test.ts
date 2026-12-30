@@ -5,6 +5,7 @@ import type { Session } from '@shared/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentDriver, ToolRequest, TurnOptions } from '../agents/driver';
 import { AuditLog } from '../hives/audit-log';
+import { SoulStore } from '../hives/soul-store';
 import { HiveStore } from '../hives/store';
 import { SessionManager } from './manager';
 
@@ -65,17 +66,21 @@ describe('SessionManager', () => {
   beforeEach(async () => {
     folder = await mkdtemp(join(tmpdir(), 'alveary-sessions-'));
     audit = new AuditLog(join(folder, 'audit.jsonl'));
-    store = new HiveStore(join(folder, 'hives.json'), audit, () => true);
+    store = new HiveStore(
+      join(folder, 'hives.json'),
+      audit,
+      new SoulStore(join(folder, 'bots')),
+      () => true,
+    );
     executed = [];
-    const created = await store.dispatch({ type: 'hive.create', name: 'H', goal: '', folder });
+    const created = await store.dispatch({ type: 'hive.create', name: 'H', folder });
     hiveId = created.ok ? created.hiveId : '';
     await store.dispatch({
       type: 'bee.add',
       hiveId,
       profile: {
         name: 'B',
-        role: 'R',
-        instructions: '',
+        instructions: 'R',
         icon: 'cube',
         runtimeId: 'claude-code',
         model: '',
@@ -125,8 +130,8 @@ describe('SessionManager', () => {
   it('refuses agents that are not wired up yet', async () => {
     const [bee] = store.snapshot.hives[0]?.bees ?? [];
     if (!bee) throw new Error('No bee');
-    const { name, role, instructions, icon, model } = bee;
-    const profile = { name, role, instructions, icon, model, runtimeId: 'codex' };
+    const { name, instructions, icon, model } = bee;
+    const profile = { name, instructions, icon, model, runtimeId: 'codex' };
     await store.dispatch({ type: 'bee.update', hiveId, beeId, profile });
     expect(await say(start([]))).toContain('Codex 还没有接入');
   });
@@ -168,8 +173,7 @@ describe('SessionManager', () => {
     beforeEach(async () => {
       const profile = {
         name: 'C',
-        role: 'R',
-        instructions: '',
+        instructions: 'R',
         icon: 'cube',
         runtimeId: 'claude-code',
         model: 'own/model',

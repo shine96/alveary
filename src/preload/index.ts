@@ -17,6 +17,7 @@ const api: AlvearyApi = {
   dispatch: (action) => ipcRenderer.invoke(IPC.dispatch, action),
   pickFolder: () => ipcRenderer.invoke(IPC.pickFolder),
   revealFolder: (hiveId) => ipcRenderer.invoke(IPC.revealFolder, hiveId),
+  revealSoul: (beeId) => ipcRenderer.invoke(IPC.revealSoul, beeId),
   listAudit: (hiveId) => ipcRenderer.invoke(IPC.listAudit, hiveId),
   exportAudit: (hiveId) => ipcRenderer.invoke(IPC.exportAudit, hiveId),
   listSessions: (hiveId) => ipcRenderer.invoke(IPC.listSessions, hiveId),

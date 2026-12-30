@@ -5,12 +5,12 @@ import type { BeeProfile, HiveAction } from '@shared/hive';
 import { decisionStatus } from '@shared/quorum';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AuditLog, toCsv } from './audit-log';
+import { SoulStore } from './soul-store';
 import { HiveStore } from './store';
 
 const profile: BeeProfile = {
   name: 'Scout',
-  role: 'Research',
-  instructions: '',
+  instructions: 'Research\n\nCite every source.',
   icon: 'search',
   runtimeId: 'codex',
   model: '',
@@ -23,7 +23,12 @@ describe('HiveStore', () => {
   let store: HiveStore;
 
   const open = async () => {
-    const opened = new HiveStore(file, audit, (folder) => folder === '/picked');
+    const opened = new HiveStore(
+      file,
+      audit,
+      new SoulStore(join(directory, 'bots')),
+      (folder) => folder === '/picked',
+    );
     await opened.load();
     return opened;
   };
@@ -34,7 +39,7 @@ describe('HiveStore', () => {
     return { hiveId: result.hiveId, hive };
   };
   const create = async () =>
-    (await run({ type: 'hive.create', name: 'H', goal: '', folder: '/picked' })).hiveId;
+    (await run({ type: 'hive.create', name: 'H', folder: '/picked' })).hiveId;
 
   beforeEach(async () => {
     directory = await mkdtemp(join(tmpdir(), 'alveary-hives-'));
@@ -54,6 +59,64 @@ describe('HiveStore', () => {
     ]);
   });
 
+  describe('SOUL.md', () => {
+    const soulOf = (beeId: string) => join(directory, 'bots', beeId, 'SOUL.md');
+    const add = async () => {
+      const hiveId = await create();
+      const { hive } = await run({ type: 'bee.add', hiveId, profile });
+      return { hiveId, beeId: hive?.bees[0]?.id ?? '' };
+    };
+    const bee = (from: HiveStore) => from.snapshot.hives[0]?.bees[0];
+
+    it('is written for a new bee, updated with it and removed with it', async () => {
+      const { hiveId, beeId } = await add();
+      expect(await readFile(soulOf(beeId), 'utf8')).toBe(`${profile.instructions}\n`);
+      expect(bee(store)?.role).toBe('Research');
+      const changed = { ...profile, instructions: '# Review\nBe strict.' };
+      await run({ type: 'bee.update', hiveId, beeId, profile: changed });
+      expect(await readFile(soulOf(beeId), 'utf8')).toBe('# Review\nBe strict.\n');
+      expect(bee(store)?.role).toBe('Review');
+      await run({ type: 'bee.remove', hiveId, beeId });
+      expect(await readdir(join(directory, 'bots'))).toEqual([]);
+    });
+
+    it('removes the files of every bee with the project', async () => {
+      const { hiveId } = await add();
+      await run({ type: 'hive.remove', hiveId });
+      expect(await readdir(join(directory, 'bots'))).toEqual([]);
+    });
+
+    it('picks up edits the user made to the file', async () => {
+      const { beeId } = await add();
+      await writeFile(soulOf(beeId), '\ufeff- Write docs\r\n');
+      await store.syncSouls();
+      expect(bee(store)).toMatchObject({ role: 'Write docs', instructions: '- Write docs' });
+      await writeFile(soulOf(beeId), 'x'.repeat(50_000));
+      expect(bee(await open())?.instructions).toHaveLength(20_000);
+    });
+
+    it('is created for bees saved by an older version', async () => {
+      const { beeId } = await add();
+      const saved = JSON.parse(await readFile(file, 'utf8'));
+      Object.assign(saved.hives[0].bees[0], { role: 'Coding', instructions: 'Small changes.' });
+      await writeFile(file, JSON.stringify(saved));
+      await rm(join(directory, 'bots'), { recursive: true });
+      const reopened = await open();
+      expect(await readFile(soulOf(beeId), 'utf8')).toBe('Coding\n\nSmall changes.\n');
+      expect(bee(reopened)?.role).toBe('Coding');
+      expect(bee(await open())).toEqual(bee(reopened));
+    });
+
+    it('is required and never escapes its folder', async () => {
+      const hiveId = await create();
+      for (const instructions of ['  ', '# ---']) {
+        const action = { type: 'bee.add', hiveId, profile: { ...profile, instructions } };
+        expect(await store.dispatch(action)).toMatchObject({ ok: false });
+      }
+      expect(() => new SoulStore(directory).pathOf('../x')).toThrow();
+    });
+  });
+
   it('round-trips the sample hive through validation', async () => {
     await run({ type: 'hive.createSample' });
     const reopened = await open();
@@ -62,9 +125,9 @@ describe('HiveStore', () => {
   });
 
   it('refuses folders the user did not pick', async () => {
-    expect(
-      await store.dispatch({ type: 'hive.create', name: 'H', goal: '', folder: '/etc' }),
-    ).toMatchObject({ ok: false });
+    expect(await store.dispatch({ type: 'hive.create', name: 'H', folder: '/etc' })).toMatchObject({
+      ok: false,
+    });
     expect(store.snapshot.hives).toEqual([]);
   });
 

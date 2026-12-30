@@ -16,6 +16,7 @@ export const IPC = {
   dispatch: 'hives:dispatch',
   pickFolder: 'hives:pick-folder',
   revealFolder: 'hives:reveal-folder',
+  revealSoul: 'hives:reveal-soul',
   listAudit: 'audit:list',
   exportAudit: 'audit:export',
   listSessions: 'sessions:list',
@@ -60,6 +61,8 @@ export interface AlvearyApi {
   /** 用户取消时返回 `null`。 */
   pickFolder(): Promise<string | null>;
   revealFolder(hiveId: string): Promise<void>;
+  /** 在访达或资源管理器里显示这个 Bot 的 SOUL.md。 */
+  revealSoul(beeId: string): Promise<void>;
   /** 最近的记录在前。 */
   listAudit(hiveId: string): Promise<AuditEntry[]>;
   /** 返回是否真的保存了文件。 */

@@ -22,6 +22,14 @@ export function useHives() {
     });
   }, []);
 
+  // 用户可能切出去改了 SOUL.md，回来时重新读。
+  useEffect(() => {
+    const reload = () =>
+      void window.alveary.loadHives().then((snapshot) => setHives(snapshot.hives));
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, []);
+
   const dispatch = useCallback<Dispatch>(async (action) => {
     const result = await window.alveary.dispatch(action);
     if (!result.ok) {

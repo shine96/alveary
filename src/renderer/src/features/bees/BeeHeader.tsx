@@ -31,6 +31,15 @@ export function BeeHeader({ hive, bee, dispatch }: BeeHeaderProps) {
           <button type="button" className="button" onClick={() => setDialog('edit')}>
             编辑 Bot
           </button>
+          {!hive.sample && (
+            <button
+              type="button"
+              className="button"
+              onClick={() => void window.alveary.revealSoul(bee.id)}
+            >
+              显示 SOUL.md
+            </button>
+          )}
           <button type="button" className="button" onClick={() => setDialog('remove')}>
             移除
           </button>
@@ -49,7 +58,10 @@ export function BeeHeader({ hive, bee, dispatch }: BeeHeaderProps) {
           }
           onClose={closeDialog}
         >
-          <p>它正在做的工作会停下。发过的消息和投过的票会保留，只给它用的记忆会停用。</p>
+          <p>
+            它正在做的工作会停下，SOUL.md
+            会一起删除。发过的消息和投过的票会保留，只给它用的记忆会停用。
+          </p>
         </Modal>
       )}
     </header>

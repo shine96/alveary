@@ -57,9 +57,9 @@ function instructionsFor(hive: Hive, bee: Bee, brief: string): string {
     (memory) => memory.enabled && (memory.scope === 'hive' || memory.scope === bee.id),
   );
   return [
-    `你是“${bee.name}”，在“${hive.name}”项目里负责${bee.role}。`,
+    `你是“${bee.name}”，“${hive.name}”项目里的一个 Bot。`,
     hive.goal && `项目目标：${hive.goal}`,
-    bee.instructions && `你的职责：${bee.instructions}`,
+    bee.instructions && `你的角色定义（SOUL.md）：\n${bee.instructions}`,
     memories.length > 0 &&
       `团队记忆：\n${memories.map((memory) => `- ${memory.title}${memory.body ? `：${memory.body}` : ''}`).join('\n')}`,
     brief,
@@ -103,6 +103,7 @@ export class SessionManager {
       prompt = loaded.prompt;
       skill = loaded.name;
     }
+    await this.hives.syncSouls();
     // 从这里到开始执行之间不能有 await，否则两次发送可能同时通过检查。
     const hive = this.#hive(input.hiveId);
     if (!hive) return '找不到这个项目';

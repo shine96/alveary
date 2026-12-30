@@ -19,7 +19,7 @@ export interface TeamWork {
 const MAX_TURNS = 4;
 
 const describe = (bee: Bee) =>
-  `- ${bee.name}：${bee.role}${bee.instructions ? `。${bee.instructions.slice(0, 300)}` : ''}`;
+  `- ${bee.name}：${(bee.instructions || bee.role).replace(/\s+/g, ' ').slice(0, 300)}`;
 
 const textInput = (input: Record<string, unknown>, key: string) =>
   typeof input[key] === 'string' ? input[key].trim() : '';

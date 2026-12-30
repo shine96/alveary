@@ -51,10 +51,10 @@ export function ChatView({ hive, bee, sessions, magpie, onAddBee }: ChatViewProp
   if (hive.bees.length === 0) {
     return (
       <main className="page empty">
-        <h2 className="detail-title">先添加 Bot</h2>
+        <h2 className="detail-title">先新建 Bot</h2>
         <p className="muted">每个 Bot 负责一种角色，例如规划、编码或审查，可以一起干活。</p>
         <button type="button" className="button button-primary" onClick={onAddBee}>
-          添加 Bot
+          新建 Bot
         </button>
       </main>
     );

@@ -74,7 +74,7 @@ export function Sidebar({
         <nav className="sidebar-block" aria-label={`${hive.name} 的 Bot`}>
           <div className="nav-heading">
             <h2 className="nav-title">Bot</h2>
-            <button type="button" className="nav-add" onClick={onAddBee} aria-label="添加 Bot">
+            <button type="button" className="nav-add" onClick={onAddBee} aria-label="新建 Bot">
               +
             </button>
           </div>
@@ -101,6 +101,14 @@ export function Sidebar({
             </button>
           ))}
         </nav>
+      )}
+      {!hive && (
+        <section className="sidebar-block">
+          <div className="nav-heading">
+            <h2 className="nav-title">Bot</h2>
+          </div>
+          <p className="muted small nav-empty">先新建项目，再新建 Bot。</p>
+        </section>
       )}
       <div className="sidebar-foot">
         {update.status === 'ready' && (

@@ -12,7 +12,7 @@ interface HiveCanvasProps {
 
 export function HiveCanvas({ hive, selectedId, onSelect, onAdd }: HiveCanvasProps) {
   const { bees, waggle } = hive;
-  // 最后一格留给“添加 Bot”。
+  // 最后一格留给“新建 Bot”。
   const { width, height, origins } = layoutCells(bees.length + 1);
   const addOrigin = origins[bees.length];
   const centers = new Map(
@@ -73,7 +73,7 @@ export function HiveCanvas({ hive, selectedId, onSelect, onAdd }: HiveCanvasProp
             <polygon className="cell-body" points="53,12 135,12 175,81 135,150 53,150 13,81" />
           </svg>
           <span className="cell-text">
-            <strong>添加 Bot</strong>
+            <strong>新建 Bot</strong>
           </span>
         </button>
       </div>

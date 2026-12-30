@@ -45,6 +45,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 改动只有一条路：界面 `dispatch(action)`，主进程校验后交给 `src/main/hives/reducer.ts`。reducer 是纯函数，每项改动都要返回一句审计说明。
 - 新增改动要加：`hiveAction` 里的 schema、reducer 分支、`store.test.ts` 里的测试。
 - 修改持久化结构时要兼容旧的 `hives.json`。读不懂的文件会改名保留，不会被覆盖。
+- Bot 的角色定义存在应用数据目录的 `bots/<Bot id>/SOUL.md`，由 `src/main/hives/soul-store.ts` 读写。以文件为准，`hives.json` 里的 `instructions` 只是最近一次读到的内容。不要挪进项目文件夹，否则 Bot 能改写自己的角色。
 - 权限档位的安全底线在 `src/shared/rules.ts`，主进程会再校验一次。
 - 项目文件夹只接受用户在系统对话框里选过的路径。
 

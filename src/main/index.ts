@@ -3,6 +3,7 @@ import { IPC_EVENT } from '@shared/ipc';
 import { app, BrowserWindow, session } from 'electron';
 import { claudeCodeDriver } from './agents/claude-code';
 import { AuditLog } from './hives/audit-log';
+import { SoulStore } from './hives/soul-store';
 import { HiveStore } from './hives/store';
 import { registerIpc } from './ipc';
 import { SessionManager } from './sessions/manager';
@@ -33,8 +34,11 @@ if (!app.requestSingleInstanceLock()) {
     const settings = new SettingsStore(join(data, 'settings.json'));
     const audit = new AuditLog(join(data, 'audit.jsonl'));
     const pickedFolders = new Set<string>();
-    const hives = new HiveStore(join(data, 'hives.json'), audit, (folder) =>
-      pickedFolders.has(folder),
+    const hives = new HiveStore(
+      join(data, 'hives.json'),
+      audit,
+      new SoulStore(join(data, 'bots')),
+      (folder) => pickedFolders.has(folder),
     );
     await Promise.all([settings.load(), hives.load()]);
     const broadcast = (channel: string, payload: unknown) => {

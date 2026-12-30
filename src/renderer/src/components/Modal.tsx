@@ -29,6 +29,8 @@ export function Modal({ title, submitLabel, danger, children, onSubmit, onClose 
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
+    // 直接开始填写。默认会聚焦第一个控件，那可能是一排单选按钮。
+    dialog?.querySelector<HTMLElement>('input:not([type="radio"]), textarea')?.focus();
     return () => dialog?.close();
   }, []);
 

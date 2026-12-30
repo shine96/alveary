@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RUNTIMES } from './agents';
 import { isLevelAllowed, RULE_IDS, RULE_LEVELS, type RuleId, type Rules } from './rules';
+import { SOUL_MAX } from './soul';
 
 /*
  * 蜂巢的数据模型。这里引入了 zod，所以界面代码只能 `import type`，
@@ -11,13 +12,26 @@ const timestamp = z.iso.datetime();
 const line = (max: number) => z.string().trim().min(1).max(max);
 const paragraph = (max: number) => z.string().trim().max(max);
 
-export const beeIcon = z.enum(['chart', 'compass', 'shield', 'cube', 'search', 'pen', 'chat']);
+export const beeIcon = z.enum([
+  'chart',
+  'compass',
+  'shield',
+  'cube',
+  'search',
+  'pen',
+  'chat',
+  'code',
+  'bulb',
+  'book',
+  'star',
+  'flag',
+]);
 const runtimeId = z.string().refine((value) => RUNTIMES.some((runtime) => runtime.id === value));
 
 const beeProfile = {
   name: line(40),
-  role: line(40),
-  instructions: paragraph(4000),
+  /** 角色定义。以 SOUL.md 为准，这里是最近一次读到的内容。 */
+  instructions: paragraph(SOUL_MAX),
   icon: beeIcon,
   runtimeId,
   /** 空字符串表示用代理自己的默认模型。 */
@@ -28,6 +42,8 @@ const beeProfile = {
 const bee = z.object({
   id,
   ...beeProfile,
+  /** 从角色定义里取的一句话，用来显示。 */
+  role: line(40),
   status: z.enum(['running', 'waiting', 'idle', 'failed']),
   /** 一句话说明它此刻在做什么。 */
   activity: z.string(),
@@ -133,12 +149,14 @@ export type Hive = Omit<z.infer<typeof hive>, 'rules'> & { rules: Rules };
 
 const on = { hiveId: id };
 
+/** 用户保存时必须写角色定义。 */
+const beeInput = z.object({ ...beeProfile, instructions: line(SOUL_MAX) });
+
 /** 用户能对蜂巢做的全部改动。界面发来，主进程校验后执行。 */
 export const hiveAction = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('hive.create'),
     name: line(60),
-    goal: paragraph(1000),
     folder: z.string().min(1),
   }),
   z.object({ type: z.literal('hive.createSample') }),
@@ -151,8 +169,8 @@ export const hiveAction = z.discriminatedUnion('type', [
     mode: z.enum(['orchestrate', 'hive']),
   }),
   z.object({ type: z.literal('hive.setLead'), ...on, beeId: id }),
-  z.object({ type: z.literal('bee.add'), ...on, profile: z.object(beeProfile) }),
-  z.object({ type: z.literal('bee.update'), ...on, beeId: id, profile: z.object(beeProfile) }),
+  z.object({ type: z.literal('bee.add'), ...on, profile: beeInput }),
+  z.object({ type: z.literal('bee.update'), ...on, beeId: id, profile: beeInput }),
   z.object({ type: z.literal('bee.remove'), ...on, beeId: id }),
   z.object({ type: z.literal('waggle.post'), ...on, to: id, text: line(4000) }),
   z.object({ type: z.literal('memory.add'), ...on, content: z.object(memoryContent) }),

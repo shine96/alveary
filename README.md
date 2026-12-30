@@ -64,7 +64,7 @@ npm run dev
 - **magpie**：在 Bot 的“模型”里填 magpie 的模型 ID，例如 `deepseek/deepseek-chat`。
 - **Anthropic API 密钥**：设置环境变量 `ANTHROPIC_API_KEY` 后，从终端启动 Alveary。
 
-所有数据都保存在本机的应用数据目录里：项目在 `hives.json`，审计记录在 `audit.jsonl`。
+所有数据都保存在本机的应用数据目录里：项目在 `hives.json`，每个 Bot 的角色定义在 `bots/` 下各自的 `SOUL.md`，审计记录在 `audit.jsonl`。
 
 ## 项目里有什么
 

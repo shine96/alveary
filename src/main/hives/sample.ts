@@ -17,7 +17,7 @@ export function createSampleHive({ now, newId }: ReducerContext): Hive {
     runtimeId: string,
     status: Bee['status'],
     activity: string,
-  ): Bee => ({ id, name, role, icon, runtimeId, status, activity, instructions: '', model: '' });
+  ): Bee => ({ id, name, role, icon, runtimeId, status, activity, instructions: role, model: '' });
 
   const votes = (entries: [string, Decision['votes'][number]['choice'], string][]) =>
     entries.map(([beeId, choice, reason]) => ({ beeId, choice, reason }));
