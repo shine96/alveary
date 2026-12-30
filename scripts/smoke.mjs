@@ -52,7 +52,24 @@ for (let attempt = 0; attempt < 80 && !text.includes('还没有项目'); attempt
   await new Promise((resolve) => setTimeout(resolve, 500));
   text = await evaluate(PORT, 'document.body.innerText').catch(() => '');
 }
+// Windows 的窗口按钮要画在我们的顶栏里，并且不能压住内容。
+const titleBar = windows
+  ? await evaluate(
+      PORT,
+      `(() => {
+        const { visible } = navigator.windowControlsOverlay;
+        const area = navigator.windowControlsOverlay.getTitlebarAreaRect();
+        const covered = [...document.querySelectorAll('.topbar > *')].some(
+          (element) => element.getBoundingClientRect().right > area.right,
+        );
+        return visible && area.height === 43 && area.right < innerWidth && !covered
+          ? 'ok'
+          : JSON.stringify({ visible, area, covered, innerWidth });
+      })()`,
+    )
+  : 'ok';
 child.kill();
+if (titleBar !== 'ok') throw new Error(`标题栏不对：${titleBar}`);
 if (!text.includes('还没有项目')) throw new Error(`界面没有显示出来：${text.slice(0, 300)}`);
 console.log('界面正常');
 process.exit(0);

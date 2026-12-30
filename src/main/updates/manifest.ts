@@ -4,11 +4,11 @@ export interface Release {
   sha256: string;
 }
 
-/** 从 SHA256SUMS.txt 里找出这台电脑用的安装包。文件名格式不对的一律忽略。 */
+/** 从 SHA256SUMS.txt 里找出 `mac-x64` 这样的安装包，或 `app-<外壳指纹>` 这样的代码包。文件名格式不对的一律忽略。 */
 export function findRelease(checksums: string, target: string): Release | null {
   for (const line of checksums.split('\n')) {
     const match =
-      /^([0-9a-f]{64}) [ *](Alveary-(\d+\.\d+\.\d+)-([a-z]+-[a-z0-9]+)\.(?:dmg|exe))$/.exec(
+      /^([0-9a-f]{64}) [ *](Alveary-(\d+\.\d+\.\d+)-([a-z]+-[a-z0-9]+)\.(?:dmg|exe|bin))$/.exec(
         line.trim(),
       );
     const [, sha256, file, version, platform] = match ?? [];

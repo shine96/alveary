@@ -91,7 +91,8 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 ## 界面
 
-- 左侧只有“项目”和“Bot”两块，底部是设置。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。
+- 没有底部状态栏，版本号和 magpie 状态只放在设置里。Windows 的窗口按钮画在顶栏里，颜色在 `src/main/window.ts`，要和 `tokens.css` 一致。
+- 左侧只有“项目”和“Bot”两块，底部是设置。设置是一页分组列表（`SettingsGroup`），不用标签页。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。
 - 三套主题：`paper` 暖白纸感（默认）、`cool` 冷灰、`dark` 深色。色值只写在 `src/renderer/src/styles/tokens.css`，新界面要在三套主题下都看过。
 - 颜色有固定含义：蜂蜜金是执行中，陶土色（冷灰主题里是蓝色）是等用户处理，蜡色是空闲。不要只靠颜色表达状态，必须配文字。
 - 品牌色：Honey `#D99A2B`、Honey Deep `#B9771A`、Honey Soft `#F3DDB0`、Wax `#EFE4CF`、Ink `#2B2118`、Paper `#F7F1E6`。
@@ -106,6 +107,9 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 发布步骤：`npm run version:next`（或 `npm run version:next -- 1.2.0` 指定版本），提交，打标签 `v<releaseVersion>`，推送标签。GitHub Actions 会构建三个安装包并创建 Release。
 - 已经发布的版本号不能重复使用。
 - 应用靠 Release 里的 `SHA256SUMS.txt` 发现新版本，并按 `Alveary-<版本>-<平台>-<架构>` 找安装包。改这些名字会让旧版本再也收不到更新。
+- 更新有两种。外壳没变时走热更新：只下载 `Alveary-<版本>-app-<外壳指纹>.bin`，里面是 `out/`。外壳变了才下载完整安装包。外壳指的是 Electron、Claude Agent SDK、图标、打包配置和 `src/main/bootstrap.ts`、`src/main/updates/code-store.ts`，指纹在 `electron.vite.config.ts` 里计算。
+- 热更新的代码不在应用文件夹里，找不到 `node_modules`，所以依赖都打包进 `out/main`。用到应用里的文件时，从 `process.resourcesPath` 找。新增随应用分发的程序或文件，要一起算进外壳指纹。
+- 版本号只能写进界面。写进主进程的话，就没法只换界面、不重启了。
 - 改过更新、签名或安装包配置后，运行 `npm run package` 和 `node scripts/update-test.mjs`，确认旧版本能升级上来。发布流程也会跑一遍。
 
 ## 代码

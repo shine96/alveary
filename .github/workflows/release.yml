@@ -37,6 +37,10 @@ jobs:
         if: matrix.name == 'mac-arm64'
         run: npm ci --ignore-scripts --cpu=arm64
       - run: npx electron-builder --config electron-builder.config.mjs --publish never --${{ matrix.arch }}
+      # 应用代码不分系统，打一份就够。更新测试会改写 out/，所以要在它之前。
+      - name: Pack the app code for hot updates
+        if: matrix.name == 'mac-x64'
+        run: node scripts/pack-app.mjs
       - run: node scripts/smoke.mjs
         timeout-minutes: 3
       - name: Update an older version to this installer
@@ -49,6 +53,7 @@ jobs:
           path: |
             dist/Alveary-*.dmg
             dist/Alveary-*.exe
+            dist/Alveary-*.bin
           if-no-files-found: error
 
   release:

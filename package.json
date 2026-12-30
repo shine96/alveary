@@ -1,13 +1,13 @@
 {
   "name": "alveary",
-  "version": "0.0.3",
-  "releaseVersion": "0.0.0003",
+  "version": "0.0.4",
+  "releaseVersion": "0.0.0004",
   "private": true,
   "author": "shine96",
   "homepage": "https://github.com/shine96/alveary",
   "description": "Many minds, one hive. 在本地电脑上运行的多智能体桌面工作台。",
   "type": "module",
-  "main": "./out/main/index.js",
+  "main": "./out/main/bootstrap.js",
   "engines": {
     "node": ">=22.12"
   },
@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
+    "@electron/asar": "^3.4.1",
     "@fontsource-variable/fraunces": "^6.0.2",
     "@fontsource-variable/instrument-sans": "^6.0.0",
     "@fontsource/jetbrains-mono": "^6.0.1",

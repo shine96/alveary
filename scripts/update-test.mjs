@@ -1,13 +1,23 @@
-// 打包一个 0.0.0000 版，让它从本地服务器升级到 dist 里准备发布的安装包。
+// 打包一个 0.0.0000 版，先从本地服务器热更新三次，再升级到 dist 里准备发布的安装包。
 // 先运行 npm run package，再运行 node scripts/update-test.mjs。
 // 会改写 out/，之后要重新构建。Windows 上会真的安装应用，所以只在 CI 里运行。
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  appendFileSync,
+  cpSync,
+  createReadStream,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { evaluate } from './evaluate.mjs';
+import { packApp } from './pack-app.mjs';
 
 const windows = process.platform === 'win32';
 if (windows && !process.env.CI) throw new Error('这个测试会安装应用，只能在 CI 里运行');
@@ -37,21 +47,48 @@ node(
 );
 
 // 2. 本地发布页
-const sums = `${digest(join('dist', installer))}  ${installer}\n`;
+const temporary = mkdtempSync(join(tmpdir(), 'alveary-update-test-'));
+const packages = join(temporary, 'packages');
+
+/** 用旧版本的代码改出一个热更新包，返回它的文件名。 */
+async function makePackage(version, change) {
+  const out = join(temporary, `out-${version}`);
+  cpSync('out', out, { recursive: true });
+  const info = join(out, 'renderer', 'app.json');
+  writeFileSync(info, JSON.stringify({ ...JSON.parse(readFileSync(info, 'utf8')), version }));
+  // 界面显示的版本号是构建时写进去的。
+  const assets = join(out, 'renderer', 'assets');
+  for (const name of readdirSync(assets).filter((file) => file.endsWith('.js'))) {
+    const file = join(assets, name);
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('0.0.0000', version));
+  }
+  change(join(out, 'main', 'index.js'));
+  return packApp(out, packages);
+}
+const interfaceOnly = await makePackage('0.0.0001', () => {});
+const newMain = await makePackage('0.0.0002', (main) => appendFileSync(main, '\n// changed\n'));
+const broken = await makePackage('0.0.0003', (main) => writeFileSync(main, 'throw new Error();'));
+
+const offered = new Map();
+let sums = '';
+function offer(folder, name) {
+  offered.set(name, join(folder, name));
+  sums = `${digest(join(folder, name))}  ${name}\n`;
+}
+offer(packages, interfaceOnly);
 const server = createServer((request, response) => {
   if (request.url === '/latest/download/SHA256SUMS.txt') return response.end(sums);
-  if (request.url !== `/download/v${releaseVersion}/${installer}`) {
+  const file = offered.get(request.url.split('/').at(-1));
+  if (!file) {
     response.statusCode = 404;
     return response.end();
   }
-  const file = join('dist', installer);
   response.setHeader('content-length', statSync(file).size);
   createReadStream(file).pipe(response);
 });
 await new Promise((resolve) => server.listen(FEED_PORT, '127.0.0.1', resolve));
 
 // 3. 安装并启动旧版本
-const temporary = mkdtempSync(join(tmpdir(), 'alveary-update-test-'));
 let executable;
 let installedAsar;
 let builtAsar;
@@ -104,11 +141,41 @@ const click = (text) =>
     `[...document.querySelectorAll('button')].find((b) => b.textContent.includes(${JSON.stringify(text)})).click()`,
   );
 
+/** 版本号在设置页里。界面还没好时 click 会没有效果，由 until 重试。 */
+const showsVersion = (version) => async () => {
+  await click('设置');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  return shows(`Alveary ${version}`)();
+};
+
 try {
   launch();
-  await until('旧版本启动', shows('Alveary 0.0.0000'), 40);
-  await click('Alveary 0.0.0000');
-  await until('自动下载并准备好新版本', shows('重启并更新'), 90);
+  await until('旧版本启动', showsVersion('0.0.0000'), 40);
+  const browserId = async () =>
+    (await (await fetch(`http://127.0.0.1:${DEBUG_PORT}/json/version`)).json())
+      .webSocketDebuggerUrl;
+  const firstProcess = await browserId();
+  await until('只改了界面的版本自动下载', shows('更新界面'), 30);
+  await click('更新界面');
+  await until('界面换成 0.0.0001', showsVersion('0.0.0001'), 20);
+  if ((await browserId()) !== firstProcess) throw new Error('只换界面时不应该重启');
+
+  offer(packages, newMain);
+  await click('检查更新');
+  await until('改了主进程的版本下载好', shows('重启并更新'), 20);
+  await click('重启并更新');
+  await until('重启后是 0.0.0002', showsVersion('0.0.0002'), 40);
+  if ((await browserId()) === firstProcess) throw new Error('主进程没有重启');
+
+  offer(packages, broken);
+  await until('启动不了的版本下载好', shows('重启并更新'), 30);
+  await click('重启并更新');
+  await until('自动退回 0.0.0002', showsVersion('0.0.0002'), 40);
+  await until('不再安装启动不了的版本', shows('0.0.0003 启动不了'), 30);
+
+  offer('dist', installer);
+  await click('检查更新');
+  await until('完整安装包下载并准备好', shows('重启并更新'), 90);
   await click('重启并更新');
   await until('应用换成了新版本', async () => digest(installedAsar) === digest(builtAsar), 90);
   if (windows) {
@@ -123,7 +190,12 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     launch();
   }
-  await until('新版本界面正常', shows(`Alveary ${releaseVersion}`), 60);
+  await until('新版本界面正常', showsVersion(releaseVersion), 60);
+  if (!windows) {
+    // 残留的旧版本会挡住下一次更新，也白占几百 MB。
+    const clean = async () => !readdirSync(temporary).some((name) => name.startsWith('.Alveary-'));
+    await until('旧版本已清理', clean, 30);
+  }
 } finally {
   stop();
   server.closeAllConnections();

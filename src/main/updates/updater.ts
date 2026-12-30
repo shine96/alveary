@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { UpdateState } from '@shared/update';
+import type { ReadyUpdate, UpdateState } from '@shared/update';
 import { findRelease, isNewer, type Release } from './manifest';
 
 /** 各系统替换应用的办法。出错时抛出能给用户看的 Error。 */
@@ -9,19 +9,23 @@ export interface Installer {
   /** 下载之前先确认这个位置能更新。 */
   assertWritable(): Promise<void>;
   /** 校验过的安装包交给它，准备到随时可以安装。 */
-  prepare(file: string): Promise<void>;
+  prepare(file: string, release: Release): Promise<ReadyUpdate>;
   /** 必须是同步的：应用退出时也会调用它。 */
-  install(relaunch: boolean): void;
+  install(relaunch: boolean, kind: ReadyUpdate): void;
 }
 
 interface UpdaterOptions {
-  currentVersion: string;
+  currentVersion(): string;
   releasesUrl: string;
   /** 安装包文件名里的平台，例如 `mac-x64`。 */
   target: string;
   folder: string;
   fetch(url: string, init: { signal: AbortSignal }): Promise<Response>;
   installer: Installer;
+  /** 热更新。外壳没变的版本优先用它，只下载几 MB。 */
+  code?: { target: string; installer: Installer; failedVersion(): string | null };
+  /** 界面已经显示出来。 */
+  onInterfaceReady?(): void;
   notify(state: UpdateState): void;
   stallMs?: number;
 }
@@ -30,6 +34,7 @@ const STALL_MS = 60_000;
 
 export class Updater {
   #state: UpdateState = { status: 'idle' };
+  #ready: Installer | undefined;
 
   constructor(private readonly options: UpdaterOptions) {}
 
@@ -42,29 +47,36 @@ export class Updater {
     if (['checking', 'downloading', 'ready'].includes(this.#state.status)) return;
     this.#set({ status: 'checking' });
     try {
-      const release = await this.#findUpdate();
-      if (!release) {
+      const update = await this.#findUpdate();
+      if (!update) {
         this.#set({ status: 'latest' });
         return;
       }
-      await this.options.installer.assertWritable();
+      const { release, installer } = update;
+      await installer.assertWritable();
       const file = await this.#download(release);
-      await this.options.installer.prepare(file);
+      const kind = await installer.prepare(file, release);
       await rm(file, { force: true, maxRetries: 3 }).catch(() => undefined);
-      this.#set({ status: 'ready', version: release.version });
+      this.#ready = installer;
+      this.#set({ status: 'ready', version: release.version, kind });
     } catch (error) {
       console.error('Update failed', error);
       this.#set({ status: 'failed', message: describe(error) });
     }
   }
 
-  /** 返回是否已经开始安装。失败时旧版本保持可用。 */
+  interfaceReady(): void {
+    this.options.onInterfaceReady?.();
+  }
+
+  /** 返回是否需要退出应用。失败时旧版本保持可用。 */
   install(relaunch: boolean): boolean {
-    if (this.#state.status !== 'ready') return false;
+    if (this.#state.status !== 'ready' || !this.#ready) return false;
+    const { kind } = this.#state;
     try {
-      this.options.installer.install(relaunch);
-      this.#state = { status: 'idle' };
-      return true;
+      this.#ready.install(relaunch, kind);
+      this.#state = { status: kind === 'reload' ? 'latest' : 'idle' };
+      return kind !== 'reload';
     } catch (error) {
       console.error('Install failed', error);
       this.#set({ status: 'failed', message: describe(error) });
@@ -72,14 +84,21 @@ export class Updater {
     }
   }
 
-  async #findUpdate(): Promise<Release | null> {
-    const { releasesUrl, target, currentVersion } = this.options;
+  async #findUpdate(): Promise<{ release: Release; installer: Installer } | null> {
+    const { releasesUrl, target, code, installer } = this.options;
     const response = await this.options.fetch(`${releasesUrl}/latest/download/SHA256SUMS.txt`, {
       signal: AbortSignal.timeout(this.options.stallMs ?? STALL_MS),
     });
     if (!response.ok) throw new Error(`检查更新失败，服务器返回 ${response.status}`);
-    const release = findRelease(await response.text(), target);
-    return release && isNewer(release.version, currentVersion) ? release : null;
+    const checksums = await response.text();
+    const packed = code ? findRelease(checksums, code.target) : null;
+    const release = packed ?? findRelease(checksums, target);
+    const current = this.options.currentVersion();
+    if (!release || !isNewer(release.version, current)) return null;
+    if (release.version === code?.failedVersion()) {
+      throw new Error(`${release.version} 启动不了，已经退回 ${current}。下一个版本会照常更新`);
+    }
+    return { release, installer: packed && code ? code.installer : installer };
   }
 
   async #download({ version, file, sha256 }: Release): Promise<string> {

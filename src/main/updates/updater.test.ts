@@ -46,9 +46,13 @@ describe('Updater', () => {
   });
   afterEach(() => rm(folder, { recursive: true, force: true }));
 
-  const create = (responses: Record<string, () => Response>, installer: Partial<Installer> = {}) =>
+  const create = (
+    responses: Record<string, () => Response>,
+    installer: Partial<Installer> = {},
+    code?: ConstructorParameters<typeof Updater>[0]['code'],
+  ) =>
     new Updater({
-      currentVersion: '0.0.0001',
+      currentVersion: () => '0.0.0001',
       releasesUrl: 'https://releases.test',
       target: 'mac-x64',
       folder: join(folder, 'updates'),
@@ -59,10 +63,14 @@ describe('Updater', () => {
       },
       installer: {
         assertWritable: async () => {},
-        prepare: async (file) => void prepared.push(await readFile(file, 'utf8')),
+        prepare: async (file) => {
+          prepared.push(await readFile(file, 'utf8'));
+          return 'install';
+        },
         install: (relaunch) => void installs.push(relaunch),
         ...installer,
       },
+      ...(code ? { code } : {}),
       notify: (state) => void states.push(state),
     });
   const feed = (version: string, hash?: string) => ({
@@ -75,13 +83,56 @@ describe('Updater', () => {
     const updater = create(feed('0.0.0002'));
     expect(updater.install(true)).toBe(false);
     await updater.check();
-    expect(updater.state).toEqual({ status: 'ready', version: '0.0.0002' });
+    expect(updater.state).toEqual({ status: 'ready', version: '0.0.0002', kind: 'install' });
     expect(states).toContainEqual({ status: 'downloading', version: '0.0.0002', percent: 100 });
     expect(prepared).toEqual([content]);
     expect(updater.install(true)).toBe(true);
     // 退出时会再调用一次，不能重复安装。
     expect(updater.install(false)).toBe(false);
     expect(installs).toEqual([true]);
+  });
+
+  describe('with an app package', () => {
+    const file = (shell: string) => `Alveary-0.0.0002-app-${shell}.bin`;
+    const responses = (shell: string) => ({
+      ...feed('0.0.0002'),
+      'latest/download/SHA256SUMS.txt': () =>
+        new Response(`${sums('0.0.0002')}${sha256}  ${file(shell)}\n`),
+      [`download/v0.0.0002/${file(shell)}`]: () => new Response(content),
+    });
+    const code = (failed: string | null = null) => ({
+      target: 'app-aaaaaaaaaaaa',
+      failedVersion: () => failed,
+      installer: {
+        assertWritable: async () => {},
+        prepare: async () => 'reload' as const,
+        install: () => {},
+      },
+    });
+
+    it('prefers it and keeps running when only the interface changed', async () => {
+      const updater = create(responses('aaaaaaaaaaaa'), {}, code());
+      await updater.check();
+      expect(updater.state).toEqual({ status: 'ready', version: '0.0.0002', kind: 'reload' });
+      expect(updater.install(true)).toBe(false);
+      expect(updater.state).toEqual({ status: 'latest' });
+      expect(prepared).toEqual([]);
+    });
+
+    it('uses the full installer when the shell changed', async () => {
+      const updater = create(responses('bbbbbbbbbbbb'), {}, code());
+      await updater.check();
+      expect(updater.state).toMatchObject({ status: 'ready', kind: 'install' });
+    });
+
+    it('does not install a version that failed to start', async () => {
+      const updater = create(responses('aaaaaaaaaaaa'), {}, code('0.0.0002'));
+      await updater.check();
+      expect(updater.state).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('退回 0.0.0001'),
+      });
+    });
   });
 
   it('does nothing when already on the latest version', async () => {

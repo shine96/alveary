@@ -1,11 +1,16 @@
 import { execFile, spawn } from 'node:child_process';
-import { constants, renameSync } from 'node:fs';
-import { access, mkdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import type { ReadyUpdate } from '@shared/update';
+// Electron 改过的 node:fs 把 app.asar 当成文件夹，删不掉也移不动整个应用。
+import { constants, promises, renameSync } from 'original-fs';
 import type { Installer } from './updater';
 
+const { access, mkdir, readdir, rename, rm } = promises;
 const run = promisify(execFile);
+
+/** 更新留在应用旁边的文件夹。 */
+const LEFTOVER = /^\.Alveary-(next|previous)(-\d+)?\.app$/;
 
 /** 等当前进程退出，再打开新版本。路径和参数都作为位置参数传入，不拼进脚本。 */
 const REOPEN =
@@ -27,16 +32,19 @@ export class MacInstaller implements Installer {
     this.#bundle = dirname(dirname(dirname(executable)));
     const parent = dirname(this.#bundle);
     this.#next = join(parent, '.Alveary-next.app');
-    this.#previous = join(parent, '.Alveary-previous.app');
+    // 名字每次不同：万一上次的旧版本没删掉，也不会挡住这次更新。
+    this.#previous = join(parent, `.Alveary-previous-${Date.now()}.app`);
   }
 
   /** 清理上次更新留下的旧版本。 */
   async cleanUp(): Promise<void> {
-    await Promise.all(
-      [this.#next, this.#previous].map((path) =>
-        rm(path, { recursive: true, force: true }).catch(() => undefined),
-      ),
-    );
+    const parent = dirname(this.#bundle);
+    const names = await readdir(parent).catch(() => []);
+    for (const name of names.filter((candidate) => LEFTOVER.test(candidate))) {
+      await rm(join(parent, name), { recursive: true, force: true }).catch((error) =>
+        console.error('Failed to remove an old version', error),
+      );
+    }
   }
 
   async assertWritable(): Promise<void> {
@@ -48,7 +56,7 @@ export class MacInstaller implements Installer {
     }
   }
 
-  async prepare(file: string): Promise<void> {
+  async prepare(file: string): Promise<ReadyUpdate> {
     const mount = join(this.folder, 'mount');
     await rm(this.#next, { recursive: true, force: true });
     await mkdir(mount, { recursive: true });
@@ -72,6 +80,7 @@ export class MacInstaller implements Installer {
       await rm(this.#next, { recursive: true, force: true });
       throw new Error('新版本没能解压，请确认磁盘空间足够', { cause: error });
     }
+    return 'install';
   }
 
   install(relaunch: boolean): void {
@@ -104,11 +113,12 @@ export class WindowsInstaller implements Installer {
 
   async assertWritable(): Promise<void> {}
 
-  async prepare(file: string): Promise<void> {
+  async prepare(file: string): Promise<ReadyUpdate> {
     // 换个名字，更新器清理下载文件时才不会删掉它。
     const setup = join(this.folder, 'setup.exe');
     await rename(file, setup);
     this.#setup = setup;
+    return 'install';
   }
 
   install(relaunch: boolean): void {

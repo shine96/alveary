@@ -1,9 +1,42 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Theme } from '@shared/settings';
-import { BrowserWindow } from 'electron';
+import { app, BrowserWindow } from 'electron';
 
-/** 首帧背景，避免启动时闪白。与 tokens.css 的 --bg 保持一致。 */
-const BACKGROUND: Record<Theme, string> = { paper: '#FDFBF4', cool: '#FFFFFF', dark: '#2B2118' };
+/** 首帧背景和 Windows 窗口按钮的颜色。与 tokens.css 的 --bg 和 --ink 保持一致。 */
+const COLORS: Record<Theme, { background: string; ink: string }> = {
+  paper: { background: '#FDFBF4', ink: '#2B2118' },
+  cool: { background: '#FFFFFF', ink: '#15191A' },
+  dark: { background: '#2B2118', ink: '#F7F1E6' },
+};
+
+function titleBarOverlay(theme: Theme) {
+  const { background, ink } = COLORS[theme];
+  // 顶栏高 44px，最下面 1px 是分隔线，不能盖住。
+  return { color: background, symbolColor: ink, height: 43 };
+}
+
+/** Windows 的窗口按钮由系统画在顶栏里，换主题时要单独通知它。 */
+export function applyTheme(theme: Theme): void {
+  if (process.platform !== 'win32') return;
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.setTitleBarOverlay(titleBarOverlay(theme));
+  }
+}
+
+/** 界面所在的 out 文件夹。热更新只换界面时，会和主进程代码不在一处。 */
+let interfaceRoot = dirname(import.meta.dirname);
+
+function loadInterface(window: BrowserWindow): void {
+  const devUrl = process.env.ELECTRON_RENDERER_URL;
+  if (devUrl && !app.isPackaged) void window.loadURL(devUrl);
+  else void window.loadFile(join(interfaceRoot, 'renderer', 'index.html'));
+}
+
+/** 换成另一份界面，主进程和正在执行的 Bot 不受影响。 */
+export function showInterface(root: string): void {
+  interfaceRoot = root;
+  for (const window of BrowserWindow.getAllWindows()) loadInterface(window);
+}
 
 export function createWindow(theme: Theme): BrowserWindow {
   const window = new BrowserWindow({
@@ -14,9 +47,12 @@ export function createWindow(theme: Theme): BrowserWindow {
     show: false,
     title: 'Alveary',
     autoHideMenuBar: true,
-    backgroundColor: BACKGROUND[theme],
+    backgroundColor: COLORS[theme].background,
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 15 } }
+      : {}),
+    ...(process.platform === 'win32'
+      ? { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarOverlay(theme) }
       : {}),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
@@ -32,9 +68,7 @@ export function createWindow(theme: Theme): BrowserWindow {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 
-  const devUrl = process.env.ELECTRON_RENDERER_URL;
-  if (devUrl) void window.loadURL(devUrl);
-  else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'));
+  loadInterface(window);
 
   return window;
 }

@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import {
   createSdkMcpServer,
   type HookCallback,
@@ -22,15 +23,18 @@ const TOOLS = [
   'TodoWrite',
 ];
 
-/** 打包后程序在 app.asar.unpacked 里，SDK 自己找到的 app.asar 路径不能执行。开发时让 SDK 自己找。 */
+/**
+ * 打包后程序在 app.asar.unpacked 里，SDK 自己找到的 app.asar 路径不能执行。开发时让 SDK 自己找。
+ * 热更新的代码不在应用里面，所以从应用的位置找，不能从当前文件找。
+ */
 function bundledExecutable(): string | undefined {
   const { platform, arch } = process;
   const name = platform === 'win32' ? 'claude.exe' : 'claude';
-  const path = createRequire(import.meta.url).resolve(
+  if (!import.meta.url.includes('.asar')) return undefined;
+  const path = createRequire(join(process.resourcesPath, 'app.asar', 'package.json')).resolve(
     `@anthropic-ai/claude-agent-sdk-${platform}-${arch}/${name}`,
   );
-  const unpacked = path.replace('app.asar', 'app.asar.unpacked');
-  return unpacked === path ? undefined : unpacked;
+  return path.replace('app.asar', 'app.asar.unpacked');
 }
 
 /** 协作工具所在的 MCP 服务器。只有我们自己注册的工具会带这个前缀。 */

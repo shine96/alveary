@@ -10,6 +10,7 @@ import type { SessionManager } from './sessions/manager';
 import { listSkills } from './sessions/skills';
 import type { SettingsStore } from './settings-store';
 import type { Updater } from './updates/updater';
+import { applyTheme } from './window';
 
 /** 只接受我们自己窗口的主框架发来的调用。 */
 function trustedWindow(event: IpcMainInvokeEvent): BrowserWindow {
@@ -49,7 +50,11 @@ export function registerIpc({
   handle(IPC.detectAgents, () => detectRuntimes());
   handle(IPC.magpieStatus, () => getMagpieStatus());
   handle(IPC.getSettings, () => settings.value);
-  handle(IPC.updateSettings, (patch) => settings.update(patch));
+  handle(IPC.updateSettings, async (patch) => {
+    const saved = await settings.update(patch);
+    applyTheme(saved.theme);
+    return saved;
+  });
 
   handle(IPC.loadHives, () => hives.snapshot);
   handle(IPC.dispatch, async (action) => {
@@ -99,7 +104,11 @@ export function registerIpc({
     return true;
   });
 
-  handle(IPC.getUpdate, () => updater?.state ?? { status: 'unsupported' });
+  handle(IPC.getUpdate, () => {
+    // 界面显示出来以后才会调用它，说明这份代码能用。
+    updater?.interfaceReady();
+    return updater?.state ?? { status: 'unsupported' };
+  });
   handle(IPC.checkUpdate, () => updater?.check());
   handle(IPC.installUpdate, () => {
     if (updater?.install(true)) app.quit();
