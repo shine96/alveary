@@ -27,6 +27,7 @@ export const IPC = {
   sendPrompt: 'sessions:send',
   answerApproval: 'sessions:answer',
   stopSession: 'sessions:stop',
+  clearSession: 'sessions:clear',
   getUpdate: 'update:get',
   checkUpdate: 'update:check',
   installUpdate: 'update:install',
@@ -86,6 +87,8 @@ export interface AlvearyApi {
   sendPrompt(input: PromptInput): Promise<string | null>;
   answerApproval(approvalId: string, allow: boolean): Promise<void>;
   stopSession(threadId: string): Promise<void>;
+  /** 清空一段对话，不能恢复。返回 `null` 表示已经清空，否则是原因。 */
+  clearSession(hiveId: string, threadId: string): Promise<string | null>;
   /** 返回取消订阅的函数。 */
   onHivesChanged(listener: (snapshot: HivesSnapshot) => void): () => void;
   onSessionChanged(listener: (session: Session) => void): () => void;

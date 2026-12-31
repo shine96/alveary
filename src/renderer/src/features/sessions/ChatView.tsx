@@ -3,6 +3,8 @@ import type { Bee, Hive } from '@shared/hive';
 import { describeModel, type Provider } from '@shared/providers';
 import type { Session } from '@shared/session';
 import { leadOf, TEAM_MODES } from '@shared/team';
+import { useState } from 'react';
+import { Modal } from '../../components/Modal';
 import { Composer } from './Composer';
 import { SessionLog } from './SessionLog';
 
@@ -48,6 +50,7 @@ function Intro({ hive, bee }: { hive: Hive; bee: Bee | undefined }) {
 
 export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewProps) {
   const threadId = bee?.id ?? hive.id;
+  const [clearing, setClearing] = useState(false);
   const session = sessions.find((candidate) => candidate.threadId === threadId);
 
   if (hive.bees.length === 0) {
@@ -83,7 +86,19 @@ export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewP
         defaultModel={bee ? describeModel(bee.model, providers) || '默认模型' : '各 Bot 自己的模型'}
         running={session?.running ?? false}
         providers={providers}
+        {...(session?.items.length ? { onClear: () => setClearing(true) } : {})}
       />
+      {clearing && (
+        <Modal
+          title="清空这段对话？"
+          submitLabel="清空对话"
+          danger
+          onSubmit={async () => (await window.alveary.clearSession(hive.id, threadId)) === null}
+          onClose={() => setClearing(false)}
+        >
+          <p>聊天内容会从 Alveary 里删除，不能恢复，下次会从头开始聊。Bot 做好的文件不受影响。</p>
+        </Modal>
+      )}
     </main>
   );
 }

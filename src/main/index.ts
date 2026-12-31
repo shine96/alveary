@@ -11,6 +11,7 @@ import { registerIpc } from './ipc';
 import { ModelGateway } from './providers/gateway';
 import { createSend } from './providers/http';
 import { ProviderStore } from './providers/store';
+import { ConversationStore } from './sessions/conversations';
 import { SessionManager } from './sessions/manager';
 import { SettingsStore } from './settings-store';
 import { startUpdates } from './updates';
@@ -58,18 +59,22 @@ if (!app.requestSingleInstanceLock()) {
     const broadcast = (channel: string, payload: unknown) => {
       for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
     };
+    const conversations = new ConversationStore(join(data, 'conversations'));
     const sessions = new SessionManager(
       hives,
       audit,
       { 'claude-agent-sdk': claudeCodeDriver, acp: acpDriver(join(data, 'agents')) },
       gateway,
+      conversations,
       {
         session: (changed) => broadcast(IPC_EVENT.sessionChanged, changed),
         hives: (changed) => broadcast(IPC_EVENT.hivesChanged, changed),
       },
     );
+    sessions.restore();
     app.on('will-quit', () => {
       sessions.stopAll();
+      conversations.flush();
       void gateway.stop();
     });
     const updater = startUpdates(

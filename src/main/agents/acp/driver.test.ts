@@ -3,7 +3,13 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentEvent, ToolRequest, TurnOptions, Verdict } from '../driver';
+import {
+  type AgentEvent,
+  SessionLost,
+  type ToolRequest,
+  type TurnOptions,
+  type Verdict,
+} from '../driver';
 import { acpDriver } from './driver';
 import { startTeamServer } from './team-server';
 
@@ -38,6 +44,7 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
     const driver = acpDriver(cwd, async () => ({ file: process.execPath, args: [FAKE], env }));
     const events: AgentEvent[] = [];
     let error = '';
+    let lost = false;
     try {
       for await (const event of driver.runTurn({
         runtimeId: 'kimi',
@@ -64,10 +71,11 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
         events.push(event);
       }
     } catch (caught) {
+      lost = caught instanceof SessionLost;
       error = caught instanceof Error ? caught.message : String(caught);
     }
     const lines = (await readFile(log, 'utf8')).trim().split('\n');
-    return { events, error, log: lines.map((line) => JSON.parse(line)) };
+    return { events, error, lost, log: lines.map((line) => JSON.parse(line)) };
   }
 
   it('forces the asking mode, sends the instructions and joins streamed text', async () => {
@@ -184,7 +192,7 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
     expect([asked, checked]).toEqual([[], []]);
   });
 
-  it('continues a session, or starts a new one when it is gone', async () => {
+  it('continues a session, and says so when it is gone', async () => {
     const methods = (entries: { method?: string }[]) =>
       entries
         .map((entry) => entry.method)
@@ -193,7 +201,8 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
     expect(methods(resumed.log)).toEqual(['session/resume']);
     await rm(log);
     const gone = await turn([], { options: { resume: 'old' } });
-    expect(methods(gone.log)).toEqual(['session/resume', 'session/new']);
+    expect(methods(gone.log)).toEqual(['session/resume']);
+    expect(gone.lost).toBe(true);
   });
 
   it('explains missing logins, crashes and unfinished answers', async () => {

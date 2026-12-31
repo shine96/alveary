@@ -37,6 +37,8 @@ interface ComposerProps {
   /** 没有单独选择模型时用什么。 */
   defaultModel: string;
   running: boolean;
+  /** 有内容可以清空时才有。 */
+  onClear?(): void;
   providers: Provider[];
 }
 
@@ -46,6 +48,7 @@ export function Composer({
   placeholder,
   defaultModel,
   running,
+  onClear,
   providers,
 }: ComposerProps) {
   const draftKey = `${hiveId}/${threadId}`;
@@ -311,6 +314,11 @@ export function Composer({
               </option>
             ))}
           </select>
+          {onClear && !running && (
+            <button type="button" className="chip" onClick={onClear}>
+              清空对话
+            </button>
+          )}
           {running ? (
             <button
               type="button"

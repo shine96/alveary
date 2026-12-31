@@ -64,7 +64,7 @@ export type SessionItem =
       state: 'pending' | 'allowed' | 'denied';
     };
 
-/** 你和一个项目团队，或和一个 Bot 的对话。目前只保存在内存里。 */
+/** 你和一个项目团队，或和一个 Bot 的对话。保存在本机，见 `ConversationStore`。 */
 export interface Session {
   hiveId: string;
   threadId: string;

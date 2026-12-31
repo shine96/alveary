@@ -8,7 +8,14 @@ import {
   tool,
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { AgentDriver, Gateway, TeamTool, ToolRequest, TurnOptions } from './driver';
+import {
+  type AgentDriver,
+  type Gateway,
+  SessionLost,
+  type TeamTool,
+  type ToolRequest,
+  type TurnOptions,
+} from './driver';
 
 /** 只开放能翻译成 ToolRequest 的工具。增加工具时要同时改 `toRequest`。 */
 const TOOLS = [
@@ -257,9 +264,12 @@ export const claudeCodeDriver: AgentDriver = {
         } else if (message.type === 'result') {
           finished.resolve();
           if (!message.is_error) continue;
-          throw new Error(
-            message.subtype === 'success' ? message.result : message.errors.join('\n'),
-          );
+          const reason = message.subtype === 'success' ? message.result : message.errors.join('\n');
+          // Claude Code 默认 30 天后清理自己的会话记录。
+          if (options.resume && reason.includes('No conversation found')) {
+            throw new SessionLost(reason);
+          }
+          throw new Error(reason);
         }
       }
     } finally {

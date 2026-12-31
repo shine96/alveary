@@ -40,7 +40,8 @@ export function UpdatesGroup({ update, hives, automatic, onAutomaticChange }: Up
     <SettingsGroup id="updates" title="更新">
       <div className="rule">
         <span className="shrink">
-          <strong>Alveary {__RELEASE_VERSION__}</strong>
+          <strong>Alveary {__RELEASE_VERSION__}</strong>{' '}
+          <span className="tag tag-quiet">预览版</span>
           <span
             className={update.status === 'failed' ? 'error small block' : 'muted small block'}
             role="status"

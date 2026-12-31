@@ -5,12 +5,14 @@ import type { HivesSnapshot } from '@shared/ipc';
 import { parseModelRef } from '@shared/providers';
 import { RULES } from '@shared/rules';
 import type { PromptInput, Session, SessionItem } from '@shared/session';
-import type { AgentDriver, TeamTool, ToolRequest } from '../agents/driver';
+import { type AgentDriver, SessionLost, type TeamTool, type ToolRequest } from '../agents/driver';
 import type { AuditLog } from '../hives/audit-log';
 import type { HiveStore } from '../hives/store';
 import type { ModelGateway, OpenRoute } from '../providers/gateway';
+import type { ConversationStore } from './conversations';
 import { judge, type Ruling } from './policy';
 import { promptInput } from './prompt-input';
+import { recap } from './recap';
 import { withSkill } from './skills';
 import { orchestrate, swarm, type TeamWork } from './team';
 
@@ -47,6 +49,9 @@ const RULE_NAME: Record<Exclude<Ruling['rule'], keyof typeof RULES>, string> = {
   'unknown-tool': '没有对应规则的工具',
   internal: '内部操作',
 };
+
+/** 每次变化都会把整段对话发给界面，不能无限变长。 */
+const MAX_ITEMS = 1000;
 
 /** 同一个 Bot 可以在几个项目里，各有各的单独对话。 */
 const threadKey = ({ hiveId, threadId }: Pick<Session, 'hiveId' | 'threadId'>) =>
@@ -98,11 +103,31 @@ export class SessionManager {
     private readonly audit: AuditLog,
     private readonly drivers: Partial<Record<RuntimeTransport, AgentDriver>>,
     private readonly gateway: Pick<ModelGateway, 'open'>,
+    private readonly conversations: Pick<ConversationStore, 'load' | 'save' | 'remove'>,
     private readonly notify: {
       session(session: Session): void;
       hives(snapshot: HivesSnapshot): void;
     },
   ) {}
+
+  /** 读出上次保存的对话。 */
+  restore(): void {
+    for (const conversation of this.conversations.load()) {
+      // 项目或 Bot 找不到时先不读，也不删文件：可能只是项目数据损坏了。
+      if (!this.#exists(conversation)) continue;
+      this.#threads.set(threadKey(conversation), { ...conversation, running: false });
+    }
+  }
+
+  /** 忘掉一段对话，代理下次从头开始。返回 `null` 表示已经清空，否则是原因。 */
+  clear(hiveId: string, threadId: string): string | null {
+    const thread = this.#threads.get(threadKey({ hiveId, threadId }));
+    if (!thread) return null;
+    if (thread.running) return '还在执行，先停下再清空';
+    this.#forget(thread);
+    this.notify.session({ hiveId, threadId, running: false, items: [] });
+    return null;
+  }
 
   list(hiveId: string): Session[] {
     return [...this.#threads.values()].filter((thread) => thread.hiveId === hiveId).map(toPublic);
@@ -155,6 +180,7 @@ export class SessionManager {
       folder: hive.folder,
       input,
     };
+    if (thread.items.length > MAX_ITEMS) thread.items = thread.items.slice(-MAX_ITEMS);
     thread.run = run;
     thread.running = true;
     this.#push(thread, {
@@ -185,14 +211,23 @@ export class SessionManager {
       const beeIds = new Set(hive?.bees.map((bee) => bee.id));
       const lostBee = [...(thread.run?.beeIds ?? [])].some((id) => !beeIds.has(id));
       if (!hive || hive.paused || lostBee) thread.run?.abort.abort();
-      if (thread.threadId !== hive?.id && !beeIds.has(thread.threadId)) {
-        this.#threads.delete(threadKey(thread));
-      }
+      // 只是移出项目的话留着，重新加入后还能接着说。
+      if (!this.#exists(thread)) this.#forget(thread);
     }
   }
 
   stopAll(): void {
     for (const thread of this.#threads.values()) thread.run?.abort.abort();
+  }
+
+  /** 对话所属的项目和 Bot 都还在。 */
+  #exists({ hiveId, threadId }: Pick<Session, 'hiveId' | 'threadId'>): boolean {
+    return !!this.#hive(hiveId) && !!this.hives.find(threadId);
+  }
+
+  #forget(thread: Thread): void {
+    this.#threads.delete(threadKey(thread));
+    this.conversations.remove(thread);
   }
 
   #hive(hiveId: string): Hive | undefined {
@@ -285,49 +320,60 @@ export class SessionManager {
     const model = run.input.model ?? current.model;
     // 换了代理后，原来的会话 id 就不能用了。
     const resumeKey = `${current.runtimeId}/${bee.id}`;
-    const resume = thread.resume.get(resumeKey);
+    let resume = thread.resume.get(resumeKey);
     let last = '';
     let route: OpenRoute | null = null;
     try {
       route = await this.gateway.open(model, run.input.effort);
-      const events = driver.runTurn({
-        runtimeId: current.runtimeId,
-        prompt,
-        images: options.images,
-        cwd: run.folder,
-        instructions: instructionsFor(hive, current, options.brief),
-        tools: options.tools,
-        ...(route ? { model: route.model, gateway: route.gateway } : model ? { model } : {}),
-        ...(run.input.effort ? { effort: run.input.effort } : {}),
-        ...(resume ? { resume } : {}),
-        signal,
-        check: (request) => this.#check(context, request),
-        ask: (request) => this.#ask(context, request),
-        report: (request) => this.#report(context, request),
-      });
-      for await (const event of events) {
-        switch (event.type) {
-          case 'session':
-            thread.resume.set(resumeKey, event.id);
-            break;
-          case 'text':
-            last = event.text;
-            this.#push(thread, { kind: 'agent', beeId: bee.id, text: event.text });
-            break;
-          case 'tool-start':
-            thread.items.push({
-              id: event.callId,
-              kind: 'tool',
-              beeId: bee.id,
-              summary: event.summary,
-              state: 'running',
-            });
-            this.#changed(thread);
-            break;
-          case 'tool-end':
-            this.#finishTool(thread, event.callId, event.ok ? 'done' : 'failed');
-            break;
+      const attempt = () =>
+        driver.runTurn({
+          runtimeId: current.runtimeId,
+          prompt: resume ? prompt : recap(thread.items, bee.id) + prompt,
+          images: options.images,
+          cwd: run.folder,
+          instructions: instructionsFor(hive, current, options.brief),
+          tools: options.tools,
+          ...(route ? { model: route.model, gateway: route.gateway } : model ? { model } : {}),
+          ...(run.input.effort ? { effort: run.input.effort } : {}),
+          ...(resume ? { resume } : {}),
+          signal,
+          check: (request) => this.#check(context, request),
+          ask: (request) => this.#ask(context, request),
+          report: (request) => this.#report(context, request),
+        });
+      const work = async () => {
+        for await (const event of attempt()) {
+          switch (event.type) {
+            case 'session':
+              thread.resume.set(resumeKey, event.id);
+              break;
+            case 'text':
+              last = event.text;
+              this.#push(thread, { kind: 'agent', beeId: bee.id, text: event.text });
+              break;
+            case 'tool-start':
+              thread.items.push({
+                id: event.callId,
+                kind: 'tool',
+                beeId: bee.id,
+                summary: event.summary,
+                state: 'running',
+              });
+              this.#changed(thread);
+              break;
+            case 'tool-end':
+              this.#finishTool(thread, event.callId, event.ok ? 'done' : 'failed');
+              break;
+          }
         }
+      };
+      try {
+        await work();
+      } catch (error) {
+        if (!(error instanceof SessionLost)) throw error;
+        thread.resume.delete(resumeKey);
+        resume = undefined;
+        await work();
       }
       signal.throwIfAborted();
       this.#endTurn(context, 'idle', '已完成上一件事');
@@ -451,6 +497,9 @@ export class SessionManager {
   }
 
   #changed(thread: Thread): void {
+    // 已经删除的对话可能还在收尾，不能又存回去。
+    if (this.#threads.get(threadKey(thread)) !== thread) return;
+    this.conversations.save(thread);
     this.notify.session(toPublic(thread));
   }
 }

@@ -19,6 +19,9 @@ export type AgentEvent =
   | { type: 'tool-start'; callId: string; summary: string }
   | { type: 'tool-end'; callId: string; ok: boolean };
 
+/** `resume` 指的会话已经不在了。会话层会重新开始，并带上之前的对话。 */
+export class SessionLost extends Error {}
+
 export type Verdict = 'allow' | 'ask' | 'deny';
 
 /** Alveary 提供给 Bot 的协作工具，只在应用内部起作用，不需要用户批准。 */

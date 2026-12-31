@@ -252,7 +252,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
             group={settingsGroup}
             onGroupChange={setSettingsGroup}
             onClose={() => setSettingsGroup(null)}
-            hives={hives ?? []}
+            hives={[...(hives ?? []), ...solos]}
             providers={providers}
             update={update}
             theme={theme}

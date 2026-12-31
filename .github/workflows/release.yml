@@ -81,4 +81,5 @@ jobs:
           current=$(gh release view --json tagName --jq .tagName || true)
           newest=$(printf '%s\n' "$current" "$GITHUB_REF_NAME" | sort -V | tail -n 1)
           latest=$([ "$newest" = "$GITHUB_REF_NAME" ] && echo true || echo false)
-          gh release create "$GITHUB_REF_NAME" --latest="$latest" ./* --verify-tag --title "Alveary ${GITHUB_REF_NAME#v}" --notes-file ../notes.md
+          # 不能加 --prerelease：GitHub 不会把它当成最新版，已安装的应用就收不到更新。
+          gh release create "$GITHUB_REF_NAME" --latest="$latest" ./* --verify-tag --title "Alveary ${GITHUB_REF_NAME#v} 预览版" --notes-file ../notes.md

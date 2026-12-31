@@ -114,6 +114,10 @@ export function registerIpc({
     sessions.answer(String(approvalId), allow === true);
   });
   handle(IPC.stopSession, (threadId) => sessions.stop(String(threadId)));
+  handle(IPC.clearSession, (input) => {
+    const { hiveId, threadId } = (input ?? {}) as Record<string, unknown>;
+    return sessions.clear(String(hiveId), String(threadId));
+  });
 
   handle(IPC.listAudit, (hiveId) => audit.list(String(hiveId)));
   handle(IPC.exportAudit, async (hiveId, window) => {

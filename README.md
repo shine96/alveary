@@ -11,13 +11,14 @@
 
 Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群 Bot，它们在你自己的电脑上分工、沟通、达成共识，关键决定由你批准。
 
-> **项目处于早期阶段。** 项目管理和多 Bot 协作已经可用，由 Claude Code 驱动，但只用模拟模型测试过。
+> **目前发布的都是预览版。** 功能和数据格式还会变，请不要用在重要的工作上。项目管理和多 Bot 协作已经可用，由 Claude Code 驱动，但只用模拟模型测试过。
 
 ## 进度
 
 已经可用：
 
 - 新建 Bot 只需要选头像、填名字和简介，建好就能直接聊天，不需要先建项目
+- 对话保存在本机，重新打开后可以接着聊，也可以清空
 - Bot 独立于项目，有自己的简介（`SOUL.md`）、模型和工作文件夹，可以加入几个项目
 - Waggle 留言，Comb 记忆库，Quorum 决策与批准
 - Propolis 权限规则，以及可以导出 CSV 的审计记录
@@ -35,7 +36,7 @@ Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群
 
 ## 下载
 
-在 [Releases](https://github.com/shine96/alveary/releases) 下载安装包：
+在 [Releases](https://github.com/shine96/alveary/releases) 下载安装包，目前都是预览版：
 
 | 电脑                     | 文件                           |
 | ------------------------ | ------------------------------ |
@@ -67,7 +68,7 @@ npm run dev
 - **自定义供应商**：在同一页填写接口地址，支持 Claude 和 OpenAI 兼容格式，例如 [magpie](https://github.com/yetone/magpie)、Ollama 或公司内部的网关。
 - **Claude Code 账号**：这台电脑上已经登录 Claude Code 的话，不用设置。
 
-所有数据都保存在本机的应用数据目录里：项目和 Bot 在 `hives.json`，每个 Bot 的简介在 `bots/` 下各自的 `SOUL.md`，Bot 自己的工作文件夹在 `workspaces/`，审计记录在 `audit.jsonl`，加密后的密钥在 `providers.json`。
+所有数据都保存在本机的应用数据目录里：项目和 Bot 在 `hives.json`，每个 Bot 的简介在 `bots/` 下各自的 `SOUL.md`，Bot 自己的工作文件夹在 `workspaces/`，对话在 `conversations/`，审计记录在 `audit.jsonl`，加密后的密钥在 `providers.json`。
 
 ## 项目里有什么
 

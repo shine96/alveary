@@ -3,7 +3,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setImmediate, setTimeout } from 'node:timers/promises';
 import { RUNTIMES } from '@shared/agents';
-import type { AgentDriver, AgentEvent, ToolRequest, TurnOptions } from '../driver';
+import {
+  type AgentDriver,
+  type AgentEvent,
+  SessionLost,
+  type ToolRequest,
+  type TurnOptions,
+} from '../driver';
 import { killTree } from '../process';
 import { AcpConnection, asObject, type Json, RpcError } from './connection';
 import { type Command, prepare } from './launch';
@@ -173,6 +179,7 @@ class Turn {
   #stop: (error: Error) => void = () => undefined;
 
   #explain(error: unknown): Error {
+    if (error instanceof SessionLost) return error;
     const { name, login } = this.runtime;
     if (error instanceof RpcError && error.code === AUTH_REQUIRED) {
       return new Error(`${name} 还没有登录。${login ?? '请先在终端里登录'}，然后重试`);
@@ -230,13 +237,16 @@ class Turn {
         ? 'session/load'
         : undefined;
     let opened: Json | undefined;
+    if (options.resume && !method) throw new SessionLost('不支持接着上次的会话');
     if (options.resume && method) {
       try {
         opened = await connection.request(method, { sessionId: options.resume, ...params });
         this.#sessionId = options.resume;
       } catch (error) {
         if (error instanceof RpcError && error.code === AUTH_REQUIRED) throw error;
-        // 会话已经被代理清掉，重新开始。
+        // 不是代理回的错，就是连接断了。
+        if (!(error instanceof RpcError)) throw error;
+        throw new SessionLost(error.message);
       }
     }
     if (!opened) {

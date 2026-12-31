@@ -29,6 +29,7 @@ const api: AlvearyApi = {
   answerApproval: (approvalId, allow) =>
     ipcRenderer.invoke(IPC.answerApproval, { approvalId, allow }),
   stopSession: (threadId) => ipcRenderer.invoke(IPC.stopSession, threadId),
+  clearSession: (hiveId, threadId) => ipcRenderer.invoke(IPC.clearSession, { hiveId, threadId }),
   onHivesChanged: (listener) => subscribe(IPC_EVENT.hivesChanged, listener),
   onSessionChanged: (listener) => subscribe(IPC_EVENT.sessionChanged, listener),
   getUpdate: () => ipcRenderer.invoke(IPC.getUpdate),

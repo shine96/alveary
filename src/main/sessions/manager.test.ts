@@ -1,13 +1,19 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '@shared/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentDriver, ToolRequest, TurnOptions } from '../agents/driver';
+import {
+  type AgentDriver,
+  SessionLost,
+  type ToolRequest,
+  type TurnOptions,
+} from '../agents/driver';
 import { AuditLog } from '../hives/audit-log';
 import { SoulStore } from '../hives/soul-store';
 import { HiveStore } from '../hives/store';
+import { ConversationStore } from './conversations';
 import { SessionManager } from './manager';
 
 /** 用 `供应商:模型` 时返回一条转发路线。 */
@@ -51,6 +57,7 @@ describe('SessionManager', () => {
   let audit: AuditLog;
   let hiveId: string;
   let beeId: string;
+  let conversations: ConversationStore;
   let executed: string[];
 
   const start = (requests: ToolRequest[]) =>
@@ -59,6 +66,7 @@ describe('SessionManager', () => {
       audit,
       { 'claude-agent-sdk': fakeDriver(requests, executed) },
       gateway,
+      conversations,
       { session: () => {}, hives: () => {} },
     );
   const say = (manager: SessionManager, extra: object = {}) =>
@@ -95,6 +103,7 @@ describe('SessionManager', () => {
       join(folder, 'workspaces'),
     );
     executed = [];
+    conversations = new ConversationStore(join(folder, 'conversations'));
     const created = await store.dispatch({ type: 'hive.create', name: 'H', folder });
     hiveId = created.ok ? created.id : '';
     await addBee({
@@ -160,6 +169,9 @@ describe('SessionManager', () => {
     await vi.waitFor(() => expect(manager.list(other)).toMatchObject([{ running: true }]));
     await store.dispatch({ type: 'hive.setBees', hiveId: other, beeIds: [] });
     manager.reconcile();
+    await vi.waitFor(() => expect(manager.list(other)).toMatchObject([{ running: false }]));
+    await store.dispatch({ type: 'hive.remove', hiveId: other });
+    manager.reconcile();
     expect(manager.list(other)).toEqual([]);
     expect(manager.list(hiveId)).toHaveLength(1);
   });
@@ -167,7 +179,14 @@ describe('SessionManager', () => {
   it('only lets acp agents use models they can reach', async () => {
     const driver: AgentDriver = { transport: 'acp', async *runTurn() {} };
     const quiet = { session: () => {}, hives: () => {} };
-    const manager = new SessionManager(store, audit, { acp: driver }, gateway, quiet);
+    const manager = new SessionManager(
+      store,
+      audit,
+      { acp: driver },
+      gateway,
+      conversations,
+      quiet,
+    );
     const use = async (runtimeId: string, model: string) => {
       const profile = { name: 'B', instructions: 'x', icon: 'cube' as const, runtimeId, model };
       await store.dispatch({ type: 'bot.update', botId: beeId, profile });
@@ -189,7 +208,14 @@ describe('SessionManager', () => {
       },
     };
     const quiet = { session: () => {}, hives: () => {} };
-    const manager = new SessionManager(store, audit, { acp: driver }, gateway, quiet);
+    const manager = new SessionManager(
+      store,
+      audit,
+      { acp: driver },
+      gateway,
+      conversations,
+      quiet,
+    );
     for (const runtimeId of ['kimi', 'qwen', 'kimi']) {
       const profile = { name: 'B', instructions: 'x', icon: 'cube' as const, runtimeId, model: '' };
       await store.dispatch({ type: 'bot.update', botId: beeId, profile });
@@ -230,6 +256,7 @@ describe('SessionManager', () => {
       audit,
       { 'claude-agent-sdk': driver },
       gateway,
+      conversations,
       quiet,
     );
     const solo = () => manager.list(beeId)[0];
@@ -250,6 +277,104 @@ describe('SessionManager', () => {
     manager.reconcile();
     expect(manager.list(beeId)).toEqual([]);
     expect(existsSync(turns[0]?.cwd ?? '')).toBe(false);
+  });
+
+  describe('saved conversations', () => {
+    /** 每轮回一句话。`lost` 里的会话 id 接不上。 */
+    const talking = (turns: TurnOptions[], lost: string[] = []): AgentDriver => ({
+      transport: 'claude-agent-sdk',
+      async *runTurn(options) {
+        turns.push(options);
+        if (options.resume && lost.includes(options.resume)) throw new SessionLost('gone');
+        yield { type: 'session', id: 's1' };
+        yield { type: 'text', text: 'hello' };
+      },
+    });
+    const quiet = { session: () => {}, hives: () => {} };
+    /** 相当于重新打开应用。 */
+    const reopen = (driver: AgentDriver) => {
+      conversations.flush();
+      conversations = new ConversationStore(join(folder, 'conversations'));
+      const drivers = { 'claude-agent-sdk': driver };
+      const manager = new SessionManager(store, audit, drivers, gateway, conversations, quiet);
+      manager.restore();
+      return manager;
+    };
+
+    it('continues after a restart', async () => {
+      const turns: TurnOptions[] = [];
+      const first = reopen(talking(turns));
+      await say(first);
+      await finished(first);
+      const second = reopen(talking(turns));
+      expect(session(second).items).toMatchObject([{ text: 'go' }, { text: 'hello' }]);
+      await say(second);
+      await finished(second);
+      expect(turns.map(({ resume, prompt }) => [resume, prompt])).toEqual([
+        [undefined, 'go'],
+        ['s1', 'go'],
+      ]);
+    });
+
+    it('starts over with a recap when the agent lost the session', async () => {
+      const turns: TurnOptions[] = [];
+      const manager = reopen(talking(turns, ['s1']));
+      await say(manager, { text: 'my name is Ann' });
+      await finished(manager);
+      await say(manager, { text: 'who am I' });
+      await finished(manager);
+      expect(turns).toHaveLength(3);
+      expect(turns[2]?.resume).toBeUndefined();
+      expect(turns[2]?.prompt).toMatch(/my name is Ann[\s\S]*你：hello[\s\S]*who am I$/);
+      expect(session(manager).items.some((item) => item.kind === 'error')).toBe(false);
+    });
+
+    it('shows unfinished work as stopped after a restart', async () => {
+      const manager = start([run('make')]);
+      await say(manager);
+      await pending(manager);
+      const reopened = reopen(talking([]));
+      expect(session(reopened).running).toBe(false);
+      expect(session(reopened).items).toMatchObject([
+        { kind: 'user' },
+        { kind: 'tool', state: 'failed' },
+        { kind: 'approval', state: 'denied' },
+      ]);
+      manager.stopAll();
+      await finished(manager);
+    });
+
+    it('is gone after clearing it or removing the bot, but not while running', async () => {
+      const files = async () => (await readdir(join(folder, 'conversations'))).length;
+      const manager = reopen(talking([]));
+      await say(manager);
+      expect(manager.clear(hiveId, beeId)).toContain('还在执行');
+      await finished(manager);
+      conversations.flush();
+      expect(await files()).toBe(1);
+      expect(manager.clear(hiveId, beeId)).toBeNull();
+      expect(await files()).toBe(0);
+      await say(manager);
+      await store.dispatch({ type: 'bot.remove', botId: beeId });
+      manager.reconcile();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      conversations.flush();
+      expect(await files()).toBe(0);
+    });
+
+    it('keeps files it cannot read or place', async () => {
+      const directory = join(folder, 'conversations');
+      await mkdir(directory);
+      await writeFile(join(directory, 'bad.json'), '{');
+      const orphan = { version: 1, hiveId: 'x', threadId: 'x', items: [], resume: {} };
+      await writeFile(join(directory, 'x.x.json'), JSON.stringify(orphan));
+      const manager = reopen(talking([]));
+      manager.reconcile();
+      expect(manager.list('x')).toEqual([]);
+      const names = await readdir(directory);
+      expect(names.some((name) => name.startsWith('bad.json.corrupt-'))).toBe(true);
+      expect(names).toContain('x.x.json');
+    });
   });
 
   it('refuses agents that are not wired up yet', async () => {
@@ -281,10 +406,17 @@ describe('SessionManager', () => {
           yield { type: 'text', text };
         },
       };
-      const manager = new SessionManager(store, audit, { 'claude-agent-sdk': driver }, gateway, {
-        session: () => {},
-        hives: () => {},
-      });
+      const manager = new SessionManager(
+        store,
+        audit,
+        { 'claude-agent-sdk': driver },
+        gateway,
+        conversations,
+        {
+          session: () => {},
+          hives: () => {},
+        },
+      );
       return { manager, calls };
     };
     const use = (options: TurnOptions, name: string, input: Record<string, string>) =>

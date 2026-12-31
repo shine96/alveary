@@ -57,6 +57,8 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 界面上“蜂巢”只指蜂巢模式。数据和代码里的 `Hive` 是项目，界面一律写“项目”。
 - 编排模式和蜂巢模式的逻辑在 `src/main/sessions/team.ts`，不依赖具体代理。Bot 之间只通过 `TeamTool` 协作（`assign`、`claim`、`board`、`tell`），由各驱动翻译成代理能调用的工具。
 - 对话按项目和 `threadId` 区分：`threadId` 是项目 id 时是团队对话，是 Bot id 时是在这个项目里单独对话。`hiveId` 和 `threadId` 都是 Bot id 时是不在项目里、直接和它对话。一个 Bot 同一时间只在一个对话里执行。
+- 对话由 `src/main/sessions/conversations.ts` 存在应用数据目录的 `conversations/`，每段一个文件，退出前同步写完。只有项目或 Bot 被删除、或用户清空时才删文件。改 `SessionItem` 时要同时改里面的 schema，并兼容旧文件。
+- 代理找不到 `resume` 指的会话时，驱动抛出 `SessionLost`，会话层重新开始并带上最近的对话。
 - 每轮都重新生成 Bot 的说明，所以 Claude Code 驱动用 `snapshot: false`。去掉它，中途改职责、记忆或模式就不起作用。
 - skill 由 `src/main/sessions/skills.ts` 读取并放进提示词，不启用代理自己的 skill 机制。
 
@@ -116,6 +118,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - `version` 是安装包工具需要的 semver 写法，由脚本换算，不要手改。
 - 发布步骤：`npm run version:next`（或 `npm run version:next -- 1.2.0` 指定版本），写更新日志，提交，打标签 `v<releaseVersion>`，推送标签。GitHub Actions 会构建三个安装包并创建 Release。
 - 每个版本都要在 `CHANGELOG.md` 写好说明，和代码一起提交。写给用户看：改了什么、对他有什么影响，不写内部实现。没写时 `npm run check` 和发布流程都会失败。这一节会成为 Release 的说明。
+- 目前发布的都是预览版：Release 标题、README 和设置里的版本号旁都标明“预览版”，维护者说转正式版时再一起去掉。不要用 GitHub 的 Pre-release，它不算最新版，已安装的应用会收不到更新。
 - 已经发布的版本号不能重复使用。
 - 应用靠 Release 里的 `SHA256SUMS.txt` 发现新版本，并按 `Alveary-<版本>-<平台>-<架构>` 找安装包。改这些名字会让旧版本再也收不到更新。
 - 更新有两种。外壳没变时走热更新：只下载 `Alveary-<版本>-app-<外壳指纹>.bin`，里面是 `out/`。外壳变了才下载完整安装包。外壳指的是 Electron、Claude Agent SDK、图标、打包配置和 `src/main/bootstrap.ts`、`src/main/updates/code-store.ts`，指纹在 `electron.vite.config.ts` 里计算。

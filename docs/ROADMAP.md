@@ -33,7 +33,8 @@
 - [x] 编排模式和蜂巢模式：多个 Bot 一起执行一件事
 - [x] 输入框支持 skill、模型、思考程度和图片
 - [ ] 蜂巢模式里由 Bot 发起决策和投票
-- [ ] 会话页查看文件改动，关闭应用后保留对话
+- [x] 退出应用后保留对话，可以接着聊
+- [ ] 会话页查看文件改动
 - [ ] Codex（`codex app-server`）
 - [ ] Pi（`pi --mode rpc`）
 - [x] ACP：Kimi Code、Qwen Code、CodeBuddy Code、Qoder CLI（试用）
