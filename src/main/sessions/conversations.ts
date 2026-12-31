@@ -17,7 +17,7 @@ const item = z.discriminatedUnion('kind', [
     thumbnails: z.array(text.startsWith('data:image/')),
     files: z.array(text).optional(),
   }),
-  z.object({ ...said, kind: z.literal('agent') }),
+  z.object({ ...said, kind: z.literal('agent'), writing: z.boolean().optional() }),
   z.object({ ...said, kind: z.literal('error') }),
   z.object({
     ...said,
@@ -69,6 +69,7 @@ type Key = Pick<Conversation, 'hiveId' | 'threadId'>;
 /** 退出时还没做完的事，重新打开后都已经停下。 */
 function settle(one: SessionItem): SessionItem {
   if (one.kind === 'tool' && one.state === 'running') return { ...one, state: 'failed' };
+  if (one.kind === 'agent' && one.writing) return { ...one, writing: false };
   if (one.kind === 'thinking') return { ...one, state: 'done' };
   if (one.kind === 'approval' && one.state === 'pending') return { ...one, state: 'denied' };
   return one;

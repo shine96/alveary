@@ -55,8 +55,8 @@ const RULE_NAME: Record<Exclude<Ruling['rule'], keyof typeof RULES>, string> = {
 const MAX_ITEMS = 1000;
 /** 一段思考最多留这么多字。 */
 const MAX_THINKING = 50_000;
-/** 思考内容一次只来几个字，攒一下再发给界面。 */
-const THINKING_DELAY_MS = 120;
+/** 思考和回答一次只来几个字，攒一下再发给界面。界面会逐字补上。 */
+const STREAM_DELAY_MS = 120;
 
 /** 同一个 Bot 可以在几个项目里，各有各的单独对话。 */
 const threadKey = ({ hiveId, threadId }: Pick<Session, 'hiveId' | 'threadId'>) =>
@@ -102,6 +102,8 @@ function modelProblem(bee: Bee, model: string): string | null {
 export class SessionManager {
   /** 正在进行的思考是什么时候开始的。 */
   readonly #thinkingSince = new Map<string, number>();
+  /** 每个 Bot 正在写的那段回答。 */
+  readonly #writing = new Map<string, Extract<SessionItem, { kind: 'agent' }>>();
   readonly #updating = new Set<Thread>();
   readonly #picked = new Set<string>();
   #threads = new Map<string, Thread>();
@@ -369,7 +371,12 @@ export class SessionManager {
             case 'session':
               thread.resume.set(resumeKey, event.id);
               break;
+            case 'writing':
+              this.#endThinking(thread, bee.id);
+              this.#write(thread, bee.id, event.text);
+              break;
             case 'thinking':
+              this.#dropWriting(thread, bee.id);
               this.#think(thread, bee.id, event.text);
               break;
             case 'thinking-end':
@@ -378,9 +385,12 @@ export class SessionManager {
             case 'text':
               this.#endThinking(thread, bee.id);
               last = event.text;
-              this.#push(thread, { kind: 'agent', beeId: bee.id, text: event.text });
+              this.#write(thread, bee.id, event.text);
+              this.#endWriting(bee.id);
+              this.#changed(thread);
               break;
             case 'tool-start':
+              this.#dropWriting(thread, bee.id);
               this.#endThinking(thread, bee.id);
               thread.items.push({
                 id: event.callId,
@@ -528,12 +538,42 @@ export class SessionManager {
     if (!this.#thinkingSince.has(item.id)) this.#thinkingSince.set(item.id, Date.now());
     item.state = 'running';
     if (item.text.length < MAX_THINKING) item.text += item.text ? text : text.trimStart();
+    this.#changedSoon(thread);
+  }
+
+  /** 更新正在写的回答，没有就新加一段。一个 Bot 同一时间只在一个对话里执行，所以按 Bot 记。 */
+  #write(thread: Thread, beeId: string, text: string): void {
+    let item = this.#writing.get(beeId);
+    if (!item) {
+      item = { id: randomUUID(), kind: 'agent', beeId, text: '', writing: true };
+      this.#writing.set(beeId, item);
+      thread.items.push(item);
+    }
+    item.text = text;
+    this.#changedSoon(thread);
+  }
+
+  #endWriting(beeId: string): void {
+    const item = this.#writing.get(beeId);
+    if (item) item.writing = false;
+    this.#writing.delete(beeId);
+  }
+
+  /** 没写完就去做别的，说明连接断过，代理会从头再来，留着会重复。 */
+  #dropWriting(thread: Thread, beeId: string): void {
+    const item = this.#writing.get(beeId);
+    if (!item) return;
+    this.#writing.delete(beeId);
+    thread.items = thread.items.filter((one) => one !== item);
+  }
+
+  #changedSoon(thread: Thread): void {
     if (this.#updating.has(thread)) return;
     this.#updating.add(thread);
     setTimeout(() => {
       this.#updating.delete(thread);
       this.#changed(thread);
-    }, THINKING_DELAY_MS);
+    }, STREAM_DELAY_MS);
   }
 
   #endThinking(thread: Thread, beeId: string): void {
@@ -557,6 +597,8 @@ export class SessionManager {
 
   #endTurn(context: TurnContext, status: 'idle' | 'failed', activity: string): void {
     this.#endThinking(context.thread, context.beeId);
+    // 中途停下时，写了一半的也留着。
+    this.#endWriting(context.beeId);
     for (const item of context.thread.items) {
       if (item.kind === 'tool' && item.beeId === context.beeId && item.state === 'running') {
         item.state = 'failed';

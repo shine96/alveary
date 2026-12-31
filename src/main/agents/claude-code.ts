@@ -209,6 +209,7 @@ export const claudeCodeDriver: AgentDriver = {
 
     const names = new Set<string>();
     let thinking = false;
+    let writing = '';
     /** 已经逐段发过，收到完整内容时不再发一遍。 */
     let streamed = false;
     try {
@@ -251,6 +252,7 @@ export const claudeCodeDriver: AgentDriver = {
           yield { type: 'session', id: message.session_id };
         } else if (message.type === 'stream_event') {
           const { event } = message;
+          if (event.type === 'content_block_start') writing = '';
           if (event.type === 'content_block_start' && event.content_block.type === 'thinking') {
             thinking = true;
             // 和前一段思考隔开。
@@ -261,6 +263,10 @@ export const claudeCodeDriver: AgentDriver = {
           ) {
             streamed = true;
             yield { type: 'thinking', text: event.delta.thinking };
+          } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+            // 连接中断重试时会从头再写，所以每次都给全部内容，不给增量。
+            writing += event.delta.text;
+            if (writing.trim()) yield { type: 'writing', text: writing };
           } else if (event.type === 'content_block_stop' && thinking) {
             thinking = false;
             yield { type: 'thinking-end' };

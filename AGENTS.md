@@ -81,6 +81,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 对 ACP 代理只选“允许一次”，不选长期放行。
 - 每种接入方式实现 `src/main/agents/driver.ts` 里的 `AgentDriver`，把各自的协议翻译成 `AgentEvent`。界面和治理层不能出现某个代理专有的字段。
 - 思考内容用 `thinking` 和 `thinking-end` 事件传给会话层，由它合成一段。Claude Code 要设 `display: 'summarized'` 才会返回思考内容。
+- 回答边写边用 `writing` 事件传，`text` 是到目前为止的全部内容，不是增量，因为重试时会从头再写。写完必须再发一个 `text`。界面逐字补上，见 `Answer.tsx`。
 - 解析 stdio 用 `JsonlDecoder`，不要用 `node:readline`，它会在 U+2028 和 U+2029 处误断行。
 - 启动子进程用参数数组，不拼接 shell 字符串。
 - 从访达启动时拿不到 shell 的 PATH，找命令要用 `searchPath()`。

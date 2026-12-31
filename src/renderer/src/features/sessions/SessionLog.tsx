@@ -2,14 +2,20 @@ import type { Bee, Hive } from '@shared/hive';
 import type { SessionItem } from '@shared/session';
 import { useEffect, useRef } from 'react';
 import { BeeGlyph } from '../../components/BeeGlyph';
-import { Markdown } from '../../components/Markdown';
 import { nameOf } from '../../format';
+import { Answer } from './Answer';
 import { Thinking, ThinkingMark } from './Thinking';
 
 const ACT = { assign: '派给', claim: '认领', tell: '告诉' };
 const TOOL_STATE = { running: '执行中', done: '完成', failed: '没成功', denied: '未执行' };
 
-function Item({ hive, item }: { hive: Hive; item: SessionItem }) {
+interface ItemProps {
+  hive: Hive;
+  item: SessionItem;
+  onGrow(): void;
+}
+
+function Item({ hive, item, onGrow }: ItemProps) {
   switch (item.kind) {
     case 'user':
       return (
@@ -47,11 +53,7 @@ function Item({ hive, item }: { hive: Hive; item: SessionItem }) {
         </div>
       );
     case 'agent':
-      return (
-        <article className="answer">
-          <Markdown text={item.text} />
-        </article>
-      );
+      return <Answer text={item.text} writing={!!item.writing} onGrow={onGrow} />;
     case 'thinking':
       return <Thinking item={item} />;
     case 'error':
@@ -129,19 +131,22 @@ export function SessionLog({ hive, items, working, showNames }: SessionLogProps)
     if (lastId && sent) following.current = true;
   }, [lastId, sent]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 内容变化时滚到底部。
-  useEffect(() => {
+  const follow = () => {
     if (log.current && following.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [items, working.length]);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 内容变化时滚到底部。
+  useEffect(follow, [items, working.length]);
 
-  // 正在显示思考过程或执行工具的，那一行已经在动了。
+  // 正在写回答、显示思考过程或执行工具的，那一行已经在动了。
   const quiet = working.filter(
     (bee) =>
       !items.some(
         (item) =>
-          (item.kind === 'thinking' || item.kind === 'tool') &&
+          item.kind !== 'user' &&
           item.beeId === bee.id &&
-          item.state === 'running',
+          (item.kind === 'agent'
+            ? item.writing
+            : (item.kind === 'thinking' || item.kind === 'tool') && item.state === 'running'),
       ),
   );
 
@@ -166,7 +171,7 @@ export function SessionLog({ hive, items, working, showNames }: SessionLogProps)
                 <strong>{nameOf(hive, speaker)}</strong>
               </p>
             )}
-            <Item hive={hive} item={item} />
+            <Item hive={hive} item={item} onGrow={follow} />
           </div>
         );
       })}

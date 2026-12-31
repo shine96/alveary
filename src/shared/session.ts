@@ -53,7 +53,8 @@ export type SessionItem =
       thumbnails: string[];
       files?: string[];
     }
-  | { id: string; kind: 'agent'; beeId: string; text: string }
+  /** `writing` 表示还没写完。 */
+  | { id: string; kind: 'agent'; beeId: string; text: string; writing?: boolean }
   | { id: string; kind: 'error'; beeId: string; text: string }
   /** 代理给出的思考过程，通常是摘要。`seconds` 在结束后才准确。 */
   | {

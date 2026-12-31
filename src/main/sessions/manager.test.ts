@@ -442,6 +442,46 @@ describe('SessionManager', () => {
     ]);
   });
 
+  it('shows the answer while it is written, and drops one that starts over', async () => {
+    const steps = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const driver: AgentDriver = {
+      transport: 'claude-agent-sdk',
+      async *runTurn({ signal }) {
+        yield { type: 'writing', text: 'lost' };
+        yield { type: 'thinking', text: 'again' };
+        yield { type: 'writing', text: 'he' };
+        await steps[0]?.promise;
+        yield { type: 'text', text: 'hello' };
+        yield { type: 'writing', text: 'half' };
+        await steps[1]?.promise;
+        signal.throwIfAborted();
+      },
+    };
+    const pushed: Session[] = [];
+    const notify = { session: (one: Session) => void pushed.push(one), hives: () => {} };
+    const drivers = { 'claude-agent-sdk': driver };
+    const manager = new SessionManager(store, audit, drivers, gateway, conversations, notify);
+    await say(manager);
+    const before = [{ kind: 'user' }, { kind: 'thinking', state: 'done' }];
+    await vi.waitFor(() =>
+      expect(pushed.at(-1)?.items).toMatchObject([...before, { text: 'he', writing: true }]),
+    );
+    const id = pushed.at(-1)?.items[2]?.id;
+    steps[0]?.resolve();
+    const done = { id, text: 'hello', writing: false };
+    await vi.waitFor(() =>
+      expect(session(manager).items).toMatchObject([...before, done, { text: 'half' }]),
+    );
+    manager.stop(beeId);
+    steps[1]?.resolve();
+    await finished(manager);
+    expect(session(manager).items).toMatchObject([
+      ...before,
+      done,
+      { text: 'half', writing: false },
+    ]);
+  });
+
   it('uses the effort set on the bot, until it is set back to default', async () => {
     const turns: TurnOptions[] = [];
     const driver: AgentDriver = {

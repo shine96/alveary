@@ -322,7 +322,9 @@ class Turn {
         this.#thinking = false;
         if (update.messageId != null && update.messageId !== this.#messageId) this.#flushText();
         this.#messageId = update.messageId ?? this.#messageId;
-        if (content.type === 'text') this.#text += String(content.text ?? '');
+        if (content.type !== 'text') break;
+        this.#text += String(content.text ?? '');
+        if (this.#text.trim()) this.#emit({ type: 'writing', text: this.#text.trimStart() });
         break;
       }
       case 'tool_call':

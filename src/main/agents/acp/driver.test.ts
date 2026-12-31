@@ -75,19 +75,28 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
       error = caught instanceof Error ? caught.message : String(caught);
     }
     const lines = (await readFile(log, 'utf8')).trim().split('\n');
-    return { events, error, lost, log: lines.map((line) => JSON.parse(line)) };
+    return {
+      events: events.filter((one) => one.type !== 'writing'),
+      all: events,
+      error,
+      lost,
+      log: lines.map((line) => JSON.parse(line)),
+    };
   }
 
   it('passes thinking on, apart from the answer', async () => {
-    const { events } = await turn([
+    const { all } = await turn([
       { do: 'think', text: 'hm' },
       { do: 'think', text: 'm' },
-      { do: 'say', text: 'yes' },
+      { do: 'say', text: 'ye' },
+      { do: 'say', text: 's' },
     ]);
-    expect(events.filter((event) => event.type !== 'session')).toEqual([
+    expect(all.filter((event) => event.type !== 'session')).toEqual([
       { type: 'thinking', text: 'hm' },
       { type: 'thinking', text: 'm' },
       { type: 'thinking-end' },
+      { type: 'writing', text: 'ye' },
+      { type: 'writing', text: 'yes' },
       { type: 'text', text: 'yes' },
     ]);
   });

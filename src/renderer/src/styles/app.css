@@ -564,6 +564,17 @@ progress::-webkit-progress-value {
 }
 
 /* 思考 */
+/* 还在写的回答，末尾有光标 */
+.answer-writing .markdown > p:last-child::after {
+  display: inline-block;
+  width: 7px;
+  height: 1em;
+  margin-left: 3px;
+  background: var(--honey);
+  vertical-align: -0.15em;
+  content: "";
+  animation: shimmer 1s ease-in-out infinite;
+}
 .thinking-toggle {
   display: inline-flex;
   align-items: center;
@@ -629,6 +640,7 @@ progress::-webkit-progress-value {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .answer-writing .markdown > p:last-child::after,
   .thinking-cell,
   .shimmer {
     animation-name: none;

@@ -15,7 +15,10 @@ export interface ToolRequest {
 export type AgentEvent =
   /** 代理自己的会话 id，下一轮用它接着说。 */
   | { type: 'session'; id: string }
+  /** 一段写完的回答。 */
   | { type: 'text'; text: string }
+  /** 正在写的这一段，`text` 是到目前为止的全部内容。写完后还会有一个 `text`。 */
+  | { type: 'writing'; text: string }
   /** 新增的一段思考内容，接在前一段后面。 */
   | { type: 'thinking'; text: string }
   | { type: 'thinking-end' }
