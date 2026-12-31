@@ -18,6 +18,7 @@ export const IPC = {
   loadHives: 'hives:load',
   dispatch: 'hives:dispatch',
   pickFolder: 'hives:pick-folder',
+  pickFiles: 'sessions:pick-files',
   revealFolder: 'hives:reveal-folder',
   revealSoul: 'hives:reveal-soul',
   listAudit: 'audit:list',
@@ -72,6 +73,8 @@ export interface AlvearyApi {
   dispatch(action: HiveAction): Promise<DispatchResult>;
   /** 用户取消时返回 `null`。 */
   pickFolder(): Promise<string | null>;
+  /** 选择要附在消息里的文件，返回完整路径。用户取消时是空的。 */
+  pickFiles(): Promise<string[]>;
   /** 项目的文件夹，或 Bot 自己的工作文件夹。 */
   revealFolder(hiveId: string): Promise<void>;
   /** 在访达或资源管理器里显示这个 Bot 的 SOUL.md。 */

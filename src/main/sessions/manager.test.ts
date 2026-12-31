@@ -70,7 +70,7 @@ describe('SessionManager', () => {
       { session: () => {}, hives: () => {} },
     );
   const say = (manager: SessionManager, extra: object = {}) =>
-    manager.send({ hiveId, threadId: beeId, text: 'go', images: [], ...extra });
+    manager.send({ hiveId, threadId: beeId, text: 'go', images: [], files: [], ...extra });
   const session = (manager: SessionManager) => manager.list(hiveId)[0] as Session;
   const pending = (manager: SessionManager) =>
     vi.waitFor(() => {
@@ -260,7 +260,7 @@ describe('SessionManager', () => {
       quiet,
     );
     const solo = () => manager.list(beeId)[0];
-    const input = { hiveId: beeId, threadId: beeId, text: 'hi', images: [] };
+    const input = { hiveId: beeId, threadId: beeId, text: 'hi', images: [], files: [] };
     expect(await manager.send(input)).toBeNull();
     const status = () => store.snapshot.solos[0]?.bees[0]?.status;
     await vi.waitFor(() => expect(status()).toBe('waiting'));
@@ -377,6 +377,66 @@ describe('SessionManager', () => {
     });
   });
 
+  it('reads attached files without asking, but only files the user picked', async () => {
+    const secret = join(tmpdir(), 'elsewhere.txt');
+    const turns: TurnOptions[] = [];
+    const verdicts: string[] = [];
+    const driver: AgentDriver = {
+      transport: 'claude-agent-sdk',
+      async *runTurn(options) {
+        turns.push(options);
+        const file = { callId: '1', summary: '', path: secret };
+        verdicts.push(await options.check({ ...file, kind: 'read' }));
+        verdicts.push(await options.check({ ...file, kind: 'edit' }));
+        yield { type: 'text', text: 'ok' };
+      },
+    };
+    const quiet = { session: () => {}, hives: () => {} };
+    const drivers = { 'claude-agent-sdk': driver };
+    const manager = new SessionManager(store, audit, drivers, gateway, conversations, quiet);
+    expect(await say(manager, { files: [secret] })).toContain('重新选择');
+    manager.allowFiles([secret]);
+    expect(await say(manager, { text: '', files: [secret] })).toBeNull();
+    await finished(manager);
+    expect(turns[0]?.prompt).toContain(`- ${secret}`);
+    expect(session(manager).items[0]).toMatchObject({ files: ['elsewhere.txt'] });
+    await say(manager);
+    await finished(manager);
+    // 只对附上它的那条消息有效。
+    expect(verdicts).toEqual(['allow', 'ask', 'ask', 'ask']);
+  });
+
+  it('uses the effort set on the bot, until it is set back to default', async () => {
+    const turns: TurnOptions[] = [];
+    const driver: AgentDriver = {
+      transport: 'claude-agent-sdk',
+      async *runTurn(options) {
+        turns.push(options);
+        yield { type: 'text', text: 'ok' };
+      },
+    };
+    const quiet = { session: () => {}, hives: () => {} };
+    const drivers = { 'claude-agent-sdk': driver };
+    const manager = new SessionManager(store, audit, drivers, gateway, conversations, quiet);
+    const profile = {
+      name: 'B',
+      instructions: 'x',
+      icon: 'cube' as const,
+      runtimeId: 'claude-code',
+      model: '',
+    };
+    for (const change of [{ effort: 'high' as const }, {}]) {
+      await store.dispatch({
+        type: 'bot.update',
+        botId: beeId,
+        profile: { ...profile, ...change },
+      });
+      await say(manager);
+      await finished(manager);
+    }
+    expect(turns.map((turn) => turn.effort)).toEqual(['high', undefined]);
+  });
+
   it('refuses agents that are not wired up yet', async () => {
     const [bee] = store.snapshot.hives[0]?.bees ?? [];
     if (!bee) throw new Error('No bee');
@@ -432,6 +492,7 @@ describe('SessionManager', () => {
         icon: 'cube',
         runtimeId: 'claude-code',
         model: 'own:model',
+        effort: 'high',
       };
       await addBee(profile);
     });
@@ -445,12 +506,13 @@ describe('SessionManager', () => {
         return 'all done';
       });
       const image = { mediaType: 'image/png', data: 'AAAA', thumbnail: 'data:image/png;base64,AA' };
-      expect(await say(manager, { threadId: hiveId, effort: 'high', images: [image] })).toBeNull();
+      expect(await say(manager, { threadId: hiveId, images: [image] })).toBeNull();
       await finished(manager);
       expect(answer).toBe('built it');
       expect(texts(manager)).toEqual(['go', 'build', 'built it', 'all done']);
       const [lead, worker] = calls;
-      expect(lead?.options).toMatchObject({ effort: 'high', images: [image] });
+      expect(lead?.options).toMatchObject({ images: [image] });
+      expect(lead?.options.effort).toBeUndefined();
       expect(worker?.options).toMatchObject({ effort: 'high', images: [], tools: [] });
       expect(worker?.options).toMatchObject({ model: 'model', gateway: { token: 'own:model' } });
       expect(closed).toContain('own:model');

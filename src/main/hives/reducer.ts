@@ -98,7 +98,8 @@ export function reduce(data: HiveData, action: HiveAction, context: ReducerConte
         return { ...done(bot.id, audit, { bots: [...bots, bot] }), auditTo: [BOTS_AUDIT] };
       }
       find(bots, botId, '个 Bot');
-      const change = { ...profile, role };
+      // 改回默认时没有 effort，要写明，否则会留下原来的值。
+      const change = { ...profile, effort: profile.effort, role };
       return {
         ...done(botId, `修改 Bot“${profile.name}”`, {
           bots: replace(bots, botId, change),

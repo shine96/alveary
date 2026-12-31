@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RUNTIMES } from './agents';
 import { isLevelAllowed, RULE_IDS, RULE_LEVELS, type RuleId, type Rules } from './rules';
+import { EFFORTS } from './session';
 import { SOUL_MAX } from './soul';
 
 /*
@@ -36,6 +37,8 @@ const beeProfile = {
   runtimeId,
   /** 空字符串表示用代理自己的默认模型。 */
   model: paragraph(260),
+  /** 省略时用模型的默认值。 */
+  effort: z.enum(EFFORTS).optional(),
 };
 
 /** 用户建立的 Bot，不属于某个项目。它由某个代理驱动，但不等于那个代理。 */

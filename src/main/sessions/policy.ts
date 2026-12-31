@@ -58,8 +58,16 @@ const COMMAND_HINTS: [RuleId, RegExp][] = [
 
 const STRICTNESS: RuleLevel[] = ['allow', 'ask', 'deny'];
 
-/** 判断一次工具调用。命中多条规则时取最严的一条。 */
-export function judge(request: ToolRequest, rules: Rules, folder: string): Ruling {
+/**
+ * 判断一次工具调用。命中多条规则时取最严的一条。
+ * `attached` 是用户附在这条消息里的文件，等于已经同意读取它们，但不包括修改。
+ */
+export function judge(
+  request: ToolRequest,
+  rules: Rules,
+  folder: string,
+  attached: string[] = [],
+): Ruling {
   const strictest = (ids: RuleId[]): Ruling =>
     ids
       .map((rule) => ({ rule, level: rules[rule] }))
@@ -82,6 +90,12 @@ export function judge(request: ToolRequest, rules: Rules, folder: string): Rulin
       const root = realPath(folder, '/');
       const path = realPath(request.path ?? folder, root);
       if (isSecret(path)) return strictest(['secrets']);
+      if (
+        request.kind === 'read' &&
+        attached.some((file) => comparable(realPath(file, root)) === comparable(path))
+      ) {
+        return strictest(['project-files']);
+      }
       const overwrites = request.kind === 'write' && existsSync(path);
       const ruling = strictest(overwrites ? ['project-files', 'destructive'] : ['project-files']);
       // 项目之外没有对应的规则，至少要问一次。

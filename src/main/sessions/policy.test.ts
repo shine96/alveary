@@ -49,6 +49,16 @@ describe('judge', () => {
     expect(command('security find-generic-password -w', open).level).toBe('deny');
   });
 
+  it('lets bees read attached files, but not change them or read secrets', () => {
+    const attached = ['/elsewhere/a.txt', '~/.ssh/id_rsa'];
+    const read = (path: string, kind: 'read' | 'edit' = 'read') =>
+      judge({ callId: '1', kind, summary: '', path }, open, folder, attached).level;
+    expect(read('/elsewhere/a.txt')).toBe('allow');
+    expect(read('/elsewhere/b.txt')).toBe('ask');
+    expect(read('/elsewhere/a.txt', 'edit')).toBe('ask');
+    expect(read('~/.ssh/id_rsa')).toBe('deny');
+  });
+
   it('applies the strictest rule a command touches', () => {
     expect(command('ls')).toEqual({ level: 'ask', rule: 'terminal' });
     expect(command('ls', open).level).toBe('allow');

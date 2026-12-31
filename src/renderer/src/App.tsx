@@ -1,11 +1,9 @@
-import type { Hive } from '@shared/hive';
+import type { Bee, Bot, Hive } from '@shared/hive';
 import type { Settings, Theme } from '@shared/settings';
 import { useCallback, useEffect, useState } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
-import { BeeHeader } from './features/bees/BeeHeader';
-import { BotHeader } from './features/bees/BotHeader';
-import { BotView } from './features/bees/BotView';
+import { BotPane } from './features/bees/BotPane';
 import { CreateBot } from './features/bees/CreateBot';
 import { CombView } from './features/comb/CombView';
 import { CreateHive } from './features/hive/CreateHive';
@@ -19,20 +17,14 @@ import { SearchPalette } from './features/search/SearchPalette';
 import { ChatView } from './features/sessions/ChatView';
 import { SettingsDialog } from './features/settings/SettingsDialog';
 import { WaggleView } from './features/waggle/WaggleView';
-import {
-  type BotViewId,
-  isSettingsView,
-  type Navigate,
-  type ProjectViewId,
-  type SettingsViewId,
-} from './routes';
+import { isSettingsView, type Navigate, type ProjectViewId, type SettingsViewId } from './routes';
 import { NoticeContext, useHives } from './useHives';
 import { useProviders } from './useProviders';
 import { useSessions } from './useSessions';
 import { useUpdate } from './useUpdate';
 
 export function App({ initialSettings }: { initialSettings: Settings }) {
-  const [place, setPlace] = useState<{ view: ProjectViewId | BotViewId | 'bee'; itemId?: string }>({
+  const [place, setPlace] = useState<{ view: ProjectViewId | 'bot' | 'bee'; itemId?: string }>({
     view: 'chat',
   });
   const [settingsGroup, setSettingsGroup] = useState<SettingsViewId | null>(null);
@@ -49,7 +41,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
   const update = useUpdate();
 
   const hive = hives?.find((candidate) => candidate.id === activeId) ?? hives?.[0];
-  const onBot = place.view === 'bot' || place.view === 'bot-detail';
+  const onBot = place.view === 'bot';
   const bot = onBot ? bots.find((one) => one.id === place.itemId) : undefined;
   const sessions = useSessions(bot ? bot.id : hive?.id);
   const navigate: Navigate = (view, itemId) => {
@@ -125,41 +117,30 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
     }
   }
 
+  function renderBot(current: Bot, space: Hive, bee: Bee) {
+    return (
+      <BotPane
+        key={`${space.id}/${current.id}`}
+        bot={current}
+        hive={space}
+        bee={bee}
+        hives={hives ?? []}
+        sessions={sessions}
+        providers={providers.list ?? []}
+        dispatch={dispatch}
+        onChat={(hiveId) => {
+          openHive(hiveId);
+          navigate('bee', current.id);
+        }}
+        {...(space.id === current.id ? {} : { onLeave: () => navigate('chat') })}
+      />
+    );
+  }
+
   function renderPane() {
     const solo = solos.find((one) => one.id === bot?.id);
-    if (hives && bot && solo) {
-      return (
-        <div className="pane">
-          <BotHeader
-            bot={bot}
-            view={place.view === 'bot-detail' ? 'bot-detail' : 'bot'}
-            navigate={navigate}
-          />
-          <div className="pane-body">
-            {place.view === 'bot-detail' ? (
-              <BotView
-                key={bot.id}
-                bot={bot}
-                hives={hives}
-                providers={providers.list ?? []}
-                dispatch={dispatch}
-                onChat={(hiveId) => {
-                  openHive(hiveId);
-                  navigate('bee', bot.id);
-                }}
-              />
-            ) : (
-              <ChatView
-                hive={solo}
-                bee={solo.bees[0]}
-                sessions={sessions}
-                providers={providers.list ?? []}
-              />
-            )}
-          </div>
-        </div>
-      );
-    }
+    const [soloBee] = solo?.bees ?? [];
+    if (bot && solo && soloBee) return renderBot(bot, solo, soloBee);
     if (!hives) return <main className="page" aria-busy="true" />;
     if (!hive)
       return (
@@ -170,16 +151,8 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       );
 
     const bee = place.view === 'bee' ? hive.bees.find((one) => one.id === place.itemId) : undefined;
-    if (bee) {
-      return (
-        <div className="pane">
-          <BeeHeader hive={hive} bee={bee} navigate={navigate} />
-          <div className="pane-body">
-            <ChatView hive={hive} bee={bee} sessions={sessions} providers={providers.list ?? []} />
-          </div>
-        </div>
-      );
-    }
+    const member = bots.find((one) => one.id === bee?.id);
+    if (bee && member) return renderBot(member, hive, bee);
     // Bot 被删除或移出后，回到项目的对话。
     const view = place.view === 'bee' || onBot ? 'chat' : place.view;
     return (

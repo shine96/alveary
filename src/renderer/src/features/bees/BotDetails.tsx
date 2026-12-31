@@ -7,22 +7,32 @@ import type { Dispatch } from '../../useHives';
 import { statusLabel } from '../hive/status';
 import { BotFields } from './BotFields';
 
-interface BotViewProps {
+interface BotDetailsProps {
   bot: Bot;
   hives: Hive[];
   providers: Provider[];
   dispatch: Dispatch;
+  hidden: boolean;
   /** 在某个项目里和它单独对话。 */
   onChat(hiveId: string): void;
+  onClose(): void;
 }
 
-/** 一个 Bot 的详情。Bot 不属于项目，可以同时加入几个项目。 */
-export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProps) {
+/** 对话右侧的 Bot 详情。Bot 不属于项目，可以同时加入几个项目。 */
+export function BotDetails({
+  bot,
+  hives,
+  providers,
+  dispatch,
+  hidden,
+  onChat,
+  onClose,
+}: BotDetailsProps) {
   // 只记改过的部分，没改的跟着数据走：用户可能同时在外面改 SOUL.md。
   const [changes, setChanges] = useState<Partial<BeeProfile>>({});
   const [removing, setRemoving] = useState(false);
-  const { name, instructions, icon, runtimeId, model } = bot;
-  const saved: BeeProfile = { name, instructions, icon, runtimeId, model };
+  const { name, instructions, icon, runtimeId, model, effort } = bot;
+  const saved: BeeProfile = { name, instructions, icon, runtimeId, model, effort };
   const profile = { ...saved, ...changes };
   const dirty = (Object.keys(saved) as (keyof BeeProfile)[]).some(
     (key) => profile[key] !== saved[key],
@@ -41,34 +51,28 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
 
   return (
     <>
-      <main className="page">
+      <aside id="bot-details" className="detail bot-details" aria-label="Bot 详情" hidden={hidden}>
+        <div className="hive-title">
+          <h2 className="detail-title">详情</h2>
+          <button type="button" className="button push" onClick={onClose}>
+            收起
+          </button>
+        </div>
         <form className="bot-form" onSubmit={save}>
           <BotFields
             profile={profile}
             providers={providers}
             onChange={(patch) => setChanges({ ...changes, ...patch })}
           />
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="button"
-              onClick={() => void window.alveary.revealSoul(bot.id)}
-            >
-              显示 SOUL.md
-            </button>
-            <button type="button" className="button" onClick={() => setRemoving(true)}>
-              删除 Bot
-            </button>
-            <span className="actions push">
-              {dirty && (
-                <button type="button" className="button" onClick={() => setChanges({})}>
-                  放弃修改
-                </button>
-              )}
-              <button type="submit" className="button button-primary" disabled={!dirty}>
-                保存
+          <div className="actions bot-save">
+            {dirty && (
+              <button type="button" className="button" onClick={() => setChanges({})}>
+                放弃修改
               </button>
-            </span>
+            )}
+            <button type="submit" className="button button-primary" disabled={!dirty}>
+              保存
+            </button>
           </div>
         </form>
         <SettingsGroup id="bot-projects" title="项目">
@@ -99,7 +103,26 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
             );
           })}
         </SettingsGroup>
-      </main>
+        <div className="actions">
+          <button
+            type="button"
+            className="button"
+            onClick={() => void window.alveary.revealFolder(bot.id)}
+          >
+            显示工作文件夹
+          </button>
+          <button
+            type="button"
+            className="button"
+            onClick={() => void window.alveary.revealSoul(bot.id)}
+          >
+            显示 SOUL.md
+          </button>
+          <button type="button" className="button" onClick={() => setRemoving(true)}>
+            删除 Bot
+          </button>
+        </div>
+      </aside>
       {removing && (
         <Modal
           title={`删除 ${bot.name}？`}

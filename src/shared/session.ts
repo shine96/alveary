@@ -1,9 +1,18 @@
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Effort = (typeof EFFORTS)[number];
 
+export const EFFORT_LABEL: Record<Effort, string> = {
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '很高',
+  max: '最高',
+};
+
 export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
 export const MAX_IMAGES = 6;
+export const MAX_FILES = 10;
 
 export interface ImageInput {
   mediaType: ImageType;
@@ -29,13 +38,21 @@ export interface PromptInput {
   text: string;
   skillId?: string;
   images: ImageInput[];
+  /** 附上的文件的完整路径，必须是用户在系统对话框里选过的。 */
+  files: string[];
   /** 省略时每个 Bot 用自己设置的模型。 */
   model?: string;
-  effort?: Effort;
 }
 
 export type SessionItem =
-  | { id: string; kind: 'user'; text: string; skill?: string; thumbnails: string[] }
+  | {
+      id: string;
+      kind: 'user';
+      text: string;
+      skill?: string;
+      thumbnails: string[];
+      files?: string[];
+    }
   | { id: string; kind: 'agent'; beeId: string; text: string }
   | { id: string; kind: 'error'; beeId: string; text: string }
   /** Bot 之间派活、认领或传话。`to` 是 Bot 的 id，或 `hive`。 */

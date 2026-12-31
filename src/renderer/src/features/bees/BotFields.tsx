@@ -1,6 +1,7 @@
 import { canRun, RUNTIMES } from '@shared/agents';
 import type { BeeProfile } from '@shared/hive';
 import { type Provider, parseModelRef } from '@shared/providers';
+import { EFFORT_LABEL, EFFORTS, type Effort } from '@shared/session';
 import { SOUL_MAX } from '@shared/soul';
 import { BEE_ICONS, BeeGlyph } from '../../components/BeeGlyph';
 import { Field } from '../../components/Field';
@@ -85,40 +86,61 @@ export function BotFields({ profile, providers, onChange }: BotFieldsProps) {
   return (
     <>
       <BotBasics profile={profile} onChange={onChange} rows={9} />
-      <div className="field-row">
-        <Field
-          label="模型"
-          hint={
-            runtime?.ownModelsOnly
-              ? `${runtime.name} 使用自己账号的默认模型。`
-              : '更多模型在“设置 → 模型”里添加。'
+      <Field
+        label="模型"
+        hint={
+          runtime?.ownModelsOnly
+            ? `${runtime.name} 使用自己账号的默认模型。`
+            : '更多模型在“设置 → 模型”里添加。'
+        }
+      >
+        <ModelSelect
+          value={profile.model}
+          defaultLabel="代理的默认模型"
+          providers={runtime?.ownModelsOnly ? [] : providers}
+          claude={!acp}
+          onChange={(model) => onChange({ model })}
+        />
+      </Field>
+      <Field
+        label="思考程度"
+        hint={
+          runtime?.ownModelsOnly
+            ? `${runtime.name} 使用自己的设置。`
+            : '越高想得越久，用量也越多。模型不支持时不起作用。'
+        }
+      >
+        <select
+          disabled={runtime?.ownModelsOnly}
+          value={profile.effort ?? ''}
+          onChange={(event) =>
+            onChange({ effort: (event.target.value || undefined) as Effort | undefined })
           }
         >
-          <ModelSelect
-            value={profile.model}
-            defaultLabel="代理的默认模型"
-            providers={runtime?.ownModelsOnly ? [] : providers}
-            claude={!acp}
-            onChange={(model) => onChange({ model })}
-          />
-        </Field>
-        <Field
-          label="代理"
-          hint={
-            runtime?.preview ? '试用：还没有用真实的代理测过，安装方法在“设置 → 代理”。' : undefined
-          }
-        >
-          <select value={profile.runtimeId} onChange={(event) => changeRuntime(event.target.value)}>
-            {RUNTIMES.map((runtime) => (
-              <option key={runtime.id} value={runtime.id}>
-                {runtime.name}
-                {!canRun(runtime) && '（还没接入）'}
-                {runtime.preview && '（试用）'}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </div>
+          <option value="">默认</option>
+          {EFFORTS.map((effort) => (
+            <option key={effort} value={effort}>
+              {EFFORT_LABEL[effort]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field
+        label="代理"
+        hint={
+          runtime?.preview ? '试用：还没有用真实的代理测过，安装方法在“设置 → 代理”。' : undefined
+        }
+      >
+        <select value={profile.runtimeId} onChange={(event) => changeRuntime(event.target.value)}>
+          {RUNTIMES.map((runtime) => (
+            <option key={runtime.id} value={runtime.id}>
+              {runtime.name}
+              {!canRun(runtime) && '（还没接入）'}
+              {runtime.preview && '（试用）'}
+            </option>
+          ))}
+        </select>
+      </Field>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { EFFORTS, IMAGE_TYPES, MAX_IMAGES } from '@shared/session';
+import { IMAGE_TYPES, MAX_FILES, MAX_IMAGES } from '@shared/session';
 import { z } from 'zod';
 
 /** 5 MB 的图片编码成 base64 后的长度，这是模型接口的上限。 */
@@ -18,6 +18,6 @@ export const promptInput = z.object({
       }),
     )
     .max(MAX_IMAGES),
+  files: z.array(z.string().min(1).max(4096)).max(MAX_FILES),
   model: z.string().trim().min(1).max(260).optional(),
-  effort: z.enum(EFFORTS).optional(),
 });

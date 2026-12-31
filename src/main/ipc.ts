@@ -92,6 +92,15 @@ export function registerIpc({
     pickedFolders.add(folder);
     return folder;
   });
+  handle(IPC.pickFiles, async (_input, window) => {
+    const { filePaths } = await dialog.showOpenDialog(window, {
+      title: '添加文件',
+      buttonLabel: '添加',
+      properties: ['openFile', 'multiSelections'],
+    });
+    sessions.allowFiles(filePaths);
+    return filePaths;
+  });
   handle(IPC.revealFolder, async (hiveId) => {
     const folder = await hives.openFolder(hiveId);
     if (folder) shell.showItemInFolder(folder);

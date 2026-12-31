@@ -21,6 +21,16 @@ function Item({ hive, item }: { hive: Hive; item: SessionItem }) {
               ))}
             </span>
           )}
+          {item.files && (
+            <span className="attachments">
+              {item.files.map((file, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: 发出后不会再变。
+                <span key={index} className="tag">
+                  {file}
+                </span>
+              ))}
+            </span>
+          )}
           {item.text && <p className="prose">{item.text}</p>}
         </div>
       );

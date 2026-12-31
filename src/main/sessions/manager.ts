@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import { canRun, RUNTIMES, type RuntimeTransport } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
 import type { HivesSnapshot } from '@shared/ipc';
@@ -95,6 +96,7 @@ function modelProblem(bee: Bee, model: string): string | null {
 
 /** 项目、项目里的每个 Bot，以及不在项目里的 Bot 各有一个对话。所有工具调用都在这里按项目规则判断并记入审计。 */
 export class SessionManager {
+  readonly #picked = new Set<string>();
   #threads = new Map<string, Thread>();
   #approvals = new Map<string, (allow: boolean) => void>();
 
@@ -109,6 +111,11 @@ export class SessionManager {
       hives(snapshot: HivesSnapshot): void;
     },
   ) {}
+
+  /** 记下用户在系统对话框里选过的文件，只有它们能附在消息里。 */
+  allowFiles(paths: string[]): void {
+    for (const path of paths) this.#picked.add(path);
+  }
 
   /** 读出上次保存的对话。 */
   restore(): void {
@@ -138,7 +145,10 @@ export class SessionManager {
     const parsed = promptInput.safeParse(raw);
     if (!parsed.success) return '内容太长，或者图片不符合要求（最多 6 张，每张不超过 5 MB）';
     const input = parsed.data as PromptInput;
-    if (!input.text && !input.skillId && input.images.length === 0) return '先写点内容再发送';
+    if (!input.text && !input.skillId && input.images.length + input.files.length === 0) {
+      return '先写点内容再发送';
+    }
+    if (input.files.some((file) => !this.#picked.has(file))) return '请重新选择要附上的文件';
 
     let prompt = input.text;
     let skill: string | undefined;
@@ -148,6 +158,10 @@ export class SessionManager {
       if (!loaded) return '找不到这个 skill，它可能已经被删除';
       prompt = loaded.prompt;
       skill = loaded.name;
+    }
+    if (input.files.length > 0) {
+      const list = input.files.map((file) => `- ${file}`).join('\n');
+      prompt = `${prompt || '请看附上的文件。'}\n\n用户附上了这些文件，需要时读取：\n${list}`;
     }
     await this.hives.syncSouls();
     await this.hives.openFolder(input.hiveId);
@@ -188,6 +202,7 @@ export class SessionManager {
       text: input.text,
       ...(skill ? { skill } : {}),
       thumbnails: input.images.map((image) => image.thumbnail),
+      ...(input.files.length > 0 ? { files: input.files.map((file) => basename(file)) } : {}),
     });
     void this.#start(thread, run, hive, prompt || '请看图片。');
     return null;
@@ -324,7 +339,7 @@ export class SessionManager {
     let last = '';
     let route: OpenRoute | null = null;
     try {
-      route = await this.gateway.open(model, run.input.effort);
+      route = await this.gateway.open(model, current.effort);
       const attempt = () =>
         driver.runTurn({
           runtimeId: current.runtimeId,
@@ -334,7 +349,7 @@ export class SessionManager {
           instructions: instructionsFor(hive, current, options.brief),
           tools: options.tools,
           ...(route ? { model: route.model, gateway: route.gateway } : model ? { model } : {}),
-          ...(run.input.effort ? { effort: run.input.effort } : {}),
+          ...(current.effort ? { effort: current.effort } : {}),
           ...(resume ? { resume } : {}),
           signal,
           check: (request) => this.#check(context, request),
@@ -396,7 +411,7 @@ export class SessionManager {
     const hive = this.#hive(thread.hiveId);
     // 每次都读最新的规则，用户中途收紧立刻生效。
     if (!hive || hive.paused || run.abort.signal.aborted) return 'deny';
-    const { level, rule } = judge(request, hive.rules, run.folder);
+    const { level, rule } = judge(request, hive.rules, run.folder, run.input.files);
     if (level === 'ask' || rule === 'internal') return level;
     await this.#record(
       thread,
@@ -411,7 +426,8 @@ export class SessionManager {
   /** 代理没有问就做完的操作，如实记下来。 */
   async #report({ thread, run, beeId }: TurnContext, request: ToolRequest): Promise<boolean> {
     const hive = this.#hive(thread.hiveId);
-    const allowed = !!hive && judge(request, hive.rules, run.folder).level === 'allow';
+    const allowed =
+      !!hive && judge(request, hive.rules, run.folder, run.input.files).level === 'allow';
     const basis = allowed ? '规则允许' : '代理没有先问就执行了，已停下';
     await this.#record(thread, beeId, request, basis);
     return allowed;
@@ -427,7 +443,7 @@ export class SessionManager {
       kind: 'approval',
       beeId,
       summary: request.summary,
-      rule: ruleName(judge(request, hive.rules, run.folder).rule),
+      rule: ruleName(judge(request, hive.rules, run.folder, run.input.files).rule),
       state: 'pending',
     };
     thread.items.push(item);

@@ -33,7 +33,7 @@ export function CreateBot({ dispatch, onCreated, onClose }: CreateBotProps) {
         profile={profile}
         onChange={(patch) => setProfile({ ...profile, ...patch })}
         rows={5}
-        hint="模型和代理用默认的，之后可以在 Bot 的详情里换。"
+        hint="模型、思考程度和代理用默认的。之后点对话顶部的名字，可以在详情里换。"
       />
     </Modal>
   );

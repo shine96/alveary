@@ -1,6 +1,6 @@
 import { canRun, RUNTIMES } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
-import { describeModel, type Provider } from '@shared/providers';
+import type { Provider } from '@shared/providers';
 import type { Session } from '@shared/session';
 import { leadOf, TEAM_MODES } from '@shared/team';
 import { useState } from 'react';
@@ -31,7 +31,7 @@ function Intro({ hive, bee }: { hive: Hive; bee: Bee | undefined }) {
             ? solo
               ? '可以提问，也可以交代工作。它做的文件放在自己的工作文件夹里。'
               : '它会在项目文件夹里执行，其他 Bot 不参与。'
-            : `${runtime?.name} 还没有接入，请先编辑 Bot，换成别的代理。`}
+            : `${runtime?.name} 还没有接入，请点上方的名字，在详情里换成别的代理。`}
         </p>
       </>
     );
@@ -78,14 +78,12 @@ export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewP
         key={`${hive.id}/${threadId}`}
         hiveId={hive.id}
         threadId={threadId}
-        placeholder={
-          bee
-            ? `${hive.id === bee.id ? '发消息' : '交代'}给 ${bee.name}，输入 / 使用 skill`
-            : '交代给团队，输入 / 使用 skill'
-        }
-        defaultModel={bee ? describeModel(bee.model, providers) || '默认模型' : '各 Bot 自己的模型'}
+        placeholder={`${
+          bee ? `${hive.id === bee.id ? '发消息' : '交代'}给 ${bee.name}` : '交代给团队'
+        }，输入 / 添加文件、图片或使用 skill`}
         running={session?.running ?? false}
-        providers={providers}
+        // 单个 Bot 的模型在它的详情里设置。
+        providers={bee ? undefined : providers}
         {...(session?.items.length ? { onClear: () => setClearing(true) } : {})}
       />
       {clearing && (

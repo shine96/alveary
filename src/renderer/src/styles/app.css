@@ -575,6 +575,7 @@ progress::-webkit-progress-value {
 
 /* 新建 Bot */
 .avatar-field {
+  margin: 0;
   border: 0;
   padding: 0;
 }
@@ -611,6 +612,30 @@ progress::-webkit-progress-value {
 .avatar:has(:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
+}
+/* Bot 对话顶部的名字，点开右侧的详情 */
+.bot-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: -8px;
+  padding: 4px 10px 4px 8px;
+  border-radius: 8px;
+}
+.bot-name:hover {
+  background: var(--soft);
+}
+.bot-details {
+  width: 400px;
+}
+.bot-details[hidden] {
+  display: none;
+}
+.bot-details > * {
+  flex: none;
+}
+.bot-save {
+  justify-content: flex-end;
 }
 /* Bot 详情 */
 .bot-form {
@@ -1416,4 +1441,7 @@ select.chip {
 }
 .message.is-asking {
   background: var(--ask-bg);
+}
+.bot-details .rule {
+  flex-wrap: wrap;
 }

@@ -15,6 +15,7 @@ const item = z.discriminatedUnion('kind', [
     text,
     skill: text.optional(),
     thumbnails: z.array(text.startsWith('data:image/')),
+    files: z.array(text).optional(),
   }),
   z.object({ ...said, kind: z.literal('agent') }),
   z.object({ ...said, kind: z.literal('error') }),

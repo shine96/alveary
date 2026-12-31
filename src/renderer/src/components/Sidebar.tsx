@@ -57,7 +57,7 @@ export function Sidebar({
   onCreateHive,
   onCreateBot,
 }: SidebarProps) {
-  const onBot = view === 'bot' || view === 'bot-detail';
+  const onBot = view === 'bot';
   return (
     <aside className="sidebar">
       <nav className="sidebar-block" aria-label="项目">
