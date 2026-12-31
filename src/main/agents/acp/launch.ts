@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
-import { findCommand, searchPath } from '../detect';
+import { findCommand, locate, searchPath } from '../detect';
 import type { Gateway } from '../driver';
+import { refreshShellPath } from '../shell-path';
 import { DSH_PLUGIN, type Gate, HERMES_PLUGIN } from './gate';
 
 interface LaunchContext {
@@ -14,6 +16,8 @@ interface LaunchContext {
   rules: string;
   model?: string;
   gateway?: Gateway;
+  /** DeepSeek Harness 是不是旧的模型写法。 */
+  oldProviders?: boolean;
   gate?: Pick<Gate, 'url' | 'token'>;
 }
 
@@ -54,12 +58,44 @@ const DSH_MODEL = `    - id: alveary-model
         defaultMaxTokens: 32000
         models:
           - id: !!js process.env.ALVEARY_MODEL
-
+`;
+/** 0.2 没有上面的 `provider` 模块，所有来源写在一起。桌面版 DSH NEXT 自带的就是它。 */
+const DSH_MODEL_OLD = `
+- id: llm-pi-ai
+  config:
+    providers:
+      alveary:
+        displayName: Alveary
+        apiKeyEnv: ALVEARY_MODEL_TOKEN
+        api: anthropic-messages
+        baseURL: !!js process.env.ALVEARY_MODEL_URL
+        defaultContextWindow: 200000
+        defaultMaxTokens: 32000
+        models:
+          - id: !!js process.env.ALVEARY_MODEL
+`;
+const DSH_USE_MODEL = `
 - id: acp
   config:
     provider: alveary
     model: !!js process.env.ALVEARY_MODEL
 `;
+
+/** 看装的是哪种写法。看不出来时当作新的。 */
+export async function dshHasProvider({ file, args }: Step): Promise<boolean> {
+  try {
+    const script = await realpath(args[0] ?? file);
+    const manifest = createRequire(script).resolve('@deepseek-ai/dsh-llm-pi-ai/package.json');
+    return './provider' in JSON.parse(await readFile(manifest, 'utf8')).exports;
+  } catch {
+    return true;
+  }
+}
+
+interface Step {
+  file: string;
+  args: string[];
+}
 
 /** Hermes 会把 `${名字}` 换成环境变量。 */
 const fromEnv = (name: string) => `$\{${name}}`;
@@ -153,7 +189,8 @@ const LAUNCH: Record<string, (context: LaunchContext) => Launch> = {
       files: {
         'gate.mjs': DSH_PLUGIN,
         'gate.patch.yml': DSH_GATE,
-        'model.patch.yml': DSH_GATE + DSH_MODEL,
+        'model.patch.yml':
+          DSH_GATE + (context.oldProviders ? DSH_MODEL_OLD : DSH_MODEL) + DSH_USE_MODEL,
       },
     };
   },
@@ -280,12 +317,18 @@ export async function prepare(
 ): Promise<Command> {
   const launch = LAUNCH[runtime.id];
   if (!launch) throw new Error(`${runtime.name} 还没有接入`);
+  let located = await locate(runtime);
+  if (!located) {
+    await refreshShellPath();
+    located = await locate(runtime);
+  }
   const directories = searchPath();
-  const path = await findCommand(runtime.command, directories);
-  if (!path) {
+  if (!located) {
     throw new Error(`这台电脑上没找到 ${runtime.name}，安装方法在“设置 → 代理”里`);
   }
-  const shim = await resolveShim(path, directories);
+  const shim = located.args
+    ? { file: located.path, args: located.args }
+    : await resolveShim(located.path, directories);
   const { file, args } = runtime.id === 'hermes' ? await hermesPython(shim) : shim;
   // 路径不能太长，Unix socket 只允许 100 个字符左右。
   const own = shortId(options.botId ?? '');
@@ -294,7 +337,17 @@ export async function prepare(
   const rules = join(data, 'ask-first.json');
   // 每次都重写，改过的不算数。
   await writeFile(rules, JSON.stringify(ASK_FIRST));
-  const { args: more, env, files = {}, background } = launch({ home, rules, ...options });
+  const {
+    args: more,
+    env,
+    files = {},
+    background,
+  } = launch({
+    home,
+    rules,
+    oldProviders: runtime.id === 'dsh' && !(await dshHasProvider(shim)),
+    ...options,
+  });
   for (const [name, content] of Object.entries(files)) {
     const target = join(home, name);
     // 另一个 Bot 可能正在读，内容没变就不动它。
@@ -315,6 +368,7 @@ export async function prepare(
       // 设了代理的电脑上，本机地址也会被发给代理。
       NO_PROXY: direct,
       no_proxy: direct,
+      ...located.env,
       ...env,
     },
   };

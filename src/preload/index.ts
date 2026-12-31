@@ -10,6 +10,10 @@ function subscribe<Payload>(channel: string, listener: (payload: Payload) => voi
 const api: AlvearyApi = {
   platform: process.platform,
   detectAgents: () => ipcRenderer.invoke(IPC.detectAgents),
+  listInstalls: () => ipcRenderer.invoke(IPC.listInstalls),
+  installAgent: (id) => ipcRenderer.invoke(IPC.installAgent, id),
+  cancelInstall: (id) => ipcRenderer.invoke(IPC.cancelInstall, id),
+  onInstallsChanged: (listener) => subscribe(IPC_EVENT.installsChanged, listener),
   listProviders: () => ipcRenderer.invoke(IPC.listProviders),
   saveProvider: (draft) => ipcRenderer.invoke(IPC.saveProvider, draft),
   removeProvider: (id) => ipcRenderer.invoke(IPC.removeProvider, id),

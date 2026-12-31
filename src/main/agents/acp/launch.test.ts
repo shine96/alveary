@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { prepare, resolveShim } from './launch';
+import { dshHasProvider, prepare, resolveShim } from './launch';
 import { describeTool, isTeamCall, mergeCall, toRequests } from './tools';
 
 // npm 生成的启动文件，两种 Node 版本的写法。
@@ -34,6 +34,24 @@ describe('launch', () => {
     await writeFile(path, 'echo');
     await expect(resolveShim(path, [])).rejects.toThrow('看不懂');
     expect(await resolveShim('/bin/kimi', [])).toEqual({ file: '/bin/kimi', args: [] });
+  });
+
+  it('tells the old model format of DeepSeek Harness from the new one', async () => {
+    const modules = join(directory, 'node_modules', '@deepseek-ai');
+    const script = join(modules, 'dsh', 'lib', 'bin.js');
+    const adapter = join(modules, 'dsh-llm-pi-ai');
+    await mkdir(join(script, '..'), { recursive: true });
+    await writeFile(script, '');
+    const step = { file: '/any', args: [script] };
+    expect(await dshHasProvider(step)).toBe(true);
+    await mkdir(adapter);
+    const manifest = (exports: object) =>
+      writeFile(
+        join(adapter, 'package.json'),
+        JSON.stringify({ name: 'x', exports: { './package.json': './package.json', ...exports } }),
+      );
+    await manifest({});
+    expect(await dshHasProvider(step)).toBe(false);
   });
 
   it.skipIf(process.platform === 'win32')(

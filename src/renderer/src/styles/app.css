@@ -1,6 +1,15 @@
 * {
   box-sizing: border-box;
 }
+/* 不显示竖向滚动条，滚轮、触控板和键盘照常滚动。代码块的横向滚动条保留，否则用鼠标的人滚不了。 */
+::-webkit-scrollbar {
+  width: 0;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: var(--line);
+}
 body {
   margin: 0;
   overflow: hidden;
@@ -1282,6 +1291,12 @@ select.chip {
   gap: 20px;
   min-height: 54px;
   padding: 8px 0;
+}
+.rule-actions {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
 }
 .rule + .rule {
   border-top: 1px solid var(--line);

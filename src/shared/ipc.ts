@@ -1,4 +1,4 @@
-import type { DetectedRuntime } from './agents';
+import type { AgentInstall, DetectedRuntime } from './agents';
 import type { AuditEntry } from './audit';
 import type { Bot, Hive, HiveAction } from './hive';
 import type { ModelsResult, Provider, ProviderDraft, SaveProviderResult } from './providers';
@@ -8,6 +8,9 @@ import type { UpdateState } from './update';
 
 export const IPC = {
   detectAgents: 'agents:detect',
+  listInstalls: 'agents:installs',
+  installAgent: 'agents:install',
+  cancelInstall: 'agents:cancel-install',
   listProviders: 'providers:list',
   saveProvider: 'providers:save',
   removeProvider: 'providers:remove',
@@ -39,6 +42,7 @@ export const IPC_EVENT = {
   hivesChanged: 'hives:changed',
   sessionChanged: 'sessions:changed',
   updateChanged: 'update:changed',
+  installsChanged: 'agents:installs-changed',
 } as const;
 
 export interface HivesSnapshot {
@@ -58,6 +62,11 @@ export type DispatchResult =
 export interface AlvearyApi {
   platform: string;
   detectAgents(): Promise<DetectedRuntime[]>;
+  listInstalls(): Promise<AgentInstall[]>;
+  /** 运行这个代理的官方安装命令。装完或失败后才返回，进度通过 `onInstallsChanged` 推送。 */
+  installAgent(id: string): Promise<void>;
+  cancelInstall(id: string): Promise<void>;
+  onInstallsChanged(listener: (installs: AgentInstall[]) => void): () => void;
   /** 不含密钥。密钥只能写入，不能读回来。 */
   listProviders(): Promise<Provider[]>;
   saveProvider(draft: ProviderDraft): Promise<SaveProviderResult>;

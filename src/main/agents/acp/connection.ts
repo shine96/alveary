@@ -80,11 +80,14 @@ export class AcpConnection {
       waiting.resolve(asObject(message.result));
       return;
     }
-    const { code, message: text } = asObject(message.error);
+    const { code, message: text, data } = asObject(message.error);
+    // “Internal error”什么也没说明，具体原因在 details 里。
+    const { details } = asObject(data);
+    const reason = typeof details === 'string' && details ? details : text;
     waiting.reject(
       new RpcError(
         typeof code === 'number' ? code : 0,
-        typeof text === 'string' ? text.slice(0, 500) : '未知错误',
+        typeof reason === 'string' ? reason.slice(0, 500) : '未知错误',
       ),
     );
   }

@@ -3,6 +3,8 @@ import { IPC_EVENT } from '@shared/ipc';
 import { app, BrowserWindow, net, safeStorage, session } from 'electron';
 import { acpDriver } from './agents/acp/driver';
 import { claudeCodeDriver } from './agents/claude-code';
+import { AgentInstaller } from './agents/install';
+import { refreshShellPath } from './agents/shell-path';
 import { showWindow, startBackground } from './background';
 import { AuditLog } from './hives/audit-log';
 import { SoulStore } from './hives/soul-store';
@@ -59,6 +61,8 @@ if (!app.requestSingleInstanceLock()) {
     const broadcast = (channel: string, payload: unknown) => {
       for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
     };
+    void refreshShellPath();
+    const installer = new AgentInstaller((list) => broadcast(IPC_EVENT.installsChanged, list));
     const conversations = new ConversationStore(join(data, 'conversations'));
     const sessions = new SessionManager(
       hives,
@@ -74,6 +78,7 @@ if (!app.requestSingleInstanceLock()) {
     sessions.restore();
     app.on('will-quit', () => {
       sessions.stopAll();
+      installer.stopAll();
       conversations.flush();
       void gateway.stop();
     });
@@ -81,7 +86,17 @@ if (!app.requestSingleInstanceLock()) {
       () => settings.value.autoUpdate,
       (state) => broadcast(IPC_EVENT.updateChanged, state),
     );
-    registerIpc({ settings, providers, send, hives, audit, pickedFolders, sessions, updater });
+    registerIpc({
+      installer,
+      settings,
+      providers,
+      send,
+      hives,
+      audit,
+      pickedFolders,
+      sessions,
+      updater,
+    });
     startBackground(() => createWindow(settings.value.theme));
   });
 }

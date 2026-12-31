@@ -102,7 +102,7 @@ export const RUNTIMES: readonly RuntimeDefinition[] = [
     ready: false,
     preview: true,
     install: 'npm install -g @deepseek-ai/dsh',
-    login: '请给 Bot 选一个模型，或者在终端里运行 dsh web，在 Settings → Models 里填写密钥',
+    login: '请给 Bot 选一个模型，或者在它的桌面版（或 dsh web）的 Settings → Models 里填写密钥',
   },
   {
     id: 'hermes',
@@ -134,8 +134,18 @@ export const RUNTIMES: readonly RuntimeDefinition[] = [
   },
 ];
 
+/** 正在进行或没有成功的安装。装好后就没有了，重新检测即可。 */
+export interface AgentInstall {
+  id: string;
+  running: boolean;
+  /** 最近的进度，或没有装好的原因。 */
+  message: string;
+}
+
 export interface DetectedRuntime extends RuntimeDefinition {
   installed: boolean;
+  /** 桌面应用自带的，写应用的名字。 */
+  app?: string;
   path?: string;
   version?: string;
 }

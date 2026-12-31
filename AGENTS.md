@@ -90,7 +90,9 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 回答边写边用 `writing` 事件传，`text` 是到目前为止的全部内容，不是增量，因为重试时会从头再写。写完必须再发一个 `text`。界面逐字补上，见 `Answer.tsx`。
 - 解析 stdio 用 `JsonlDecoder`，不要用 `node:readline`，它会在 U+2028 和 U+2029 处误断行。
 - 启动子进程用参数数组，不拼接 shell 字符串。
-- 从访达启动时拿不到 shell 的 PATH，找命令要用 `searchPath()`。
+- 从访达启动时拿不到 shell 的 PATH，找命令要用 `searchPath()`，找代理用 `locate()`。`shell-path.ts` 会读取终端里的 PATH，Windows 上读注册表。
+- 桌面版自带的代理也要能检测到，写在 `detect.ts` 的 `DESKTOP`。DeepSeek Harness 0.2 和 0.4 的模型写法不同，由 `dshHasProvider` 判断。
+- 一键安装在 `install.ts`，命令全部来自 `RUNTIMES`，界面只能传代理的 id。没有终端，安装程序不能停下来提问，也不要求管理员密码。
 
 ## 模型供应商
 
@@ -112,6 +114,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 
 ## 界面
 
+- 不显示竖向滚动条，规则在 `app.css` 开头，不要给单个区域再加样式。
 - 没有底部状态栏，版本号只放在设置里。Windows 的窗口按钮画在顶栏里，颜色在 `src/main/window.ts`，要和 `tokens.css` 一致。
 - 点关闭只收起窗口，Bot 继续执行，见 `src/main/background.ts`。Windows 用托盘图标重新打开或退出，Mac 用程序坞。
 - 左侧只有“项目”和“Bot”两块，底部是设置。新建 Bot 只填头像、名字和简介，建好后直接进入对话。点 Bot 打开它的对话，点顶部的名字在右侧展开详情，对话保持不动。设置是弹窗，左侧选分组，右侧单独滚动，内容用 `SettingsGroup`。弹窗里不再叠弹窗，编辑供应商直接换掉右侧内容。项目的其他页面放在右侧顶部的标签里，不要再往左侧加。

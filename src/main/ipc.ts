@@ -3,6 +3,7 @@ import { IPC } from '@shared/ipc';
 import type { ModelsResult } from '@shared/providers';
 import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, shell } from 'electron';
 import { detectRuntimes } from './agents/detect';
+import type { AgentInstaller } from './agents/install';
 import { type AuditLog, toCsv } from './hives/audit-log';
 import type { HiveStore } from './hives/store';
 import { fetchModels } from './providers/connection';
@@ -31,6 +32,7 @@ function handle<Result>(
 }
 
 interface Services {
+  installer: AgentInstaller;
   settings: SettingsStore;
   providers: ProviderStore;
   send: Send;
@@ -42,6 +44,7 @@ interface Services {
 }
 
 export function registerIpc({
+  installer,
   settings,
   providers,
   send,
@@ -54,6 +57,9 @@ export function registerIpc({
   const findHive = (id: unknown) => hives.find(id);
 
   handle(IPC.detectAgents, () => detectRuntimes());
+  handle(IPC.listInstalls, () => installer.list);
+  handle(IPC.installAgent, (id) => installer.install(id));
+  handle(IPC.cancelInstall, (id) => installer.cancel(id));
   handle(IPC.listProviders, () => providers.list);
   handle(IPC.saveProvider, (draft) => providers.save(draft));
   handle(IPC.removeProvider, (id) => providers.remove(id));
