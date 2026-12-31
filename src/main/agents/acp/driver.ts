@@ -12,14 +12,17 @@ import {
 } from '../driver';
 import { killTree } from '../process';
 import { AcpConnection, asObject, type Json, RpcError } from './connection';
-import { type Command, prepare } from './launch';
+import { type Gate, type GateCall, startGate } from './gate';
+import { type Command, GATED, prepare } from './launch';
 import { startTeamServer, type TeamServer } from './team-server';
 import { commandLine, Terminals } from './terminals';
-import { isTeamCall, mergeCall, type ToolCall, toRequests } from './tools';
+import { describeTool, isTeamCall, mergeCall, type ToolCall, toRequests } from './tools';
 
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
 const START_TIMEOUT_MS = 60_000;
+/** 会话建好时插件应该已经报到了。 */
+const GATE_TIMEOUT_MS = 15_000;
 const CANCEL_GRACE_MS = 3_000;
 /** 每次都问的模式。四家都叫这个名字。 */
 const ASK_MODE = 'default';
@@ -59,6 +62,10 @@ class Turn {
   #over = false;
   #text = '';
   #thinking = false;
+  /** 插件问过、代理还没有报告结束的工具。不允许的也算，插件已经拦下了。 */
+  readonly #judged: Pick<GateCall, 'id' | 'tool'>[] = [];
+  /** 代理又问了一遍的确认，不重复显示。 */
+  readonly #repeated = new Set<string>();
   #messageId: unknown;
 
   constructor(
@@ -66,6 +73,8 @@ class Turn {
     private readonly command: Command,
     private readonly options: TurnOptions,
     private readonly team: TeamServer | undefined,
+    private readonly gate: Gate | undefined,
+    private readonly gateTimeout: number,
   ) {}
 
   async *run(): AsyncGenerator<AgentEvent> {
@@ -207,7 +216,9 @@ class Turn {
     if (options.images.length > 0 && !asObject(this.#capabilities.promptCapabilities).image) {
       throw new Error('不支持图片，请去掉图片再发送');
     }
-    if (this.team && !asObject(this.#capabilities.mcpCapabilities).http) {
+    // Hermes 支持，但没有声明。
+    const http = asObject(this.#capabilities.mcpCapabilities).http || this.runtime.id === 'hermes';
+    if (this.team && !http) {
       throw new Error('不支持 HTTP 形式的 MCP，不能和其他 Bot 协作，只能单独对话');
     }
     const params = {
@@ -255,8 +266,37 @@ class Turn {
       this.#sessionId = String(opened.sessionId ?? '');
       if (!this.#sessionId) throw new Error('没有返回会话 id');
     }
+    if (this.gate) await this.#waitForGate(this.gate);
     await this.#askForEverything(connection, opened);
     this.#emit({ type: 'session', id: this.#sessionId });
+  }
+
+  /** 插件没装上时代理不会报错，只是不再来问，所以必须等它报到。 */
+  async #waitForGate(gate: Gate): Promise<void> {
+    const ready = await Promise.race([
+      gate.ready.then(() => true),
+      setTimeout(this.gateTimeout, false, { ref: false }),
+    ]);
+    if (!ready) throw new Error('没能装上权限检查，不能保证遵守项目规则，所以没有执行');
+  }
+
+  /** 代理里的插件来问能不能用一个工具。 */
+  async decide({ id, tool, args }: GateCall): Promise<boolean> {
+    if (!this.#live || this.#over || this.options.signal.aborted) return false;
+    const { team, options } = this;
+    this.#judged.push({ id, tool });
+    if (team && options.tools.some(({ name }) => tool === `mcp__${team.name}__${name}`)) {
+      return true;
+    }
+    const requests = toRequests(describeTool(id, tool, args));
+    if (!(await this.#authorize(requests)) || options.signal.aborted) return false;
+    if (this.runtime.id === 'hermes') {
+      // 它自己的规则可能对同一件事再问一次。
+      for (const request of requests) {
+        if (isSpecific(request)) this.#cleared.push({ callId: id, key: this.#key(request) });
+      }
+    }
+    return true;
   }
 
   /** 用户可能把代理设成了自动放行，每次都改回逐项询问。改不了就不执行。 */
@@ -281,6 +321,7 @@ class Turn {
       });
       return;
     }
+    if (this.gate) return;
     throw new Error('没有提供逐项询问的模式，不能保证遵守项目规则，所以没有执行');
   }
 
@@ -345,12 +386,16 @@ class Turn {
   }
 
   #remember(update: ToolCall): ToolCall {
-    const call = mergeCall(this.#calls.get(update.toolCallId), update);
+    let call = mergeCall(this.#calls.get(update.toolCallId), update);
+    if (this.gate && typeof update.title === 'string' && update.rawInput) {
+      call = { ...call, ...describeTool(call.toolCallId, update.title, asObject(update.rawInput)) };
+    }
     this.#calls.set(call.toolCallId, call);
     return call;
   }
 
   #onToolCall(update: ToolCall): void {
+    if (this.#repeated.has(update.toolCallId)) return;
     const call = this.#remember(update);
     this.#flushText();
     // 协作工具由会话层显示成 Bot 之间的消息。
@@ -366,6 +411,15 @@ class Turn {
     // 同意只对这一次有效，没用上的收回。
     for (let index = this.#cleared.length - 1; index >= 0; index -= 1) {
       if (this.#cleared[index]?.callId === callId) this.#cleared.splice(index, 1);
+    }
+    // Hermes 在两边用的 id 不同，只能按工具名对。标题以工具名开头，后面可能跟着参数。
+    const [name] = String(call.firstTitle ?? call.title).split(':');
+    const judged = this.#judged.findIndex(
+      ({ id, tool }) => id === callId || (this.runtime.id === 'hermes' && tool === name),
+    );
+    if (judged >= 0) {
+      this.#judged.splice(judged, 1);
+      this.#settled.add(callId);
     }
     if (status === 'completed' && !this.#settled.has(callId)) {
       this.#settled.add(callId);
@@ -486,6 +540,17 @@ class Turn {
     };
   }
 
+  /** 每一项都是插件刚问过的才算数，用一次就作废。 */
+  #consume(requests: ToolRequest[]): boolean {
+    if (!requests.every(isSpecific)) return false;
+    const found = requests.map((request) =>
+      this.#cleared.findIndex((item) => item.key === this.#key(request)),
+    );
+    if (found.length === 0 || found.includes(-1)) return false;
+    for (const index of [...new Set(found)].sort((a, b) => b - a)) this.#cleared.splice(index, 1);
+    return true;
+  }
+
   async #onPermission(params: Json): Promise<Json> {
     const { toolCallId } = asObject(params.toolCall);
     if (typeof toolCallId !== 'string') throw new RpcError(-32602, '缺少 toolCallId');
@@ -502,11 +567,15 @@ class Turn {
     const allow = { outcome: 'selected', optionId: once[0]?.optionId };
     if (this.#isTeam(call)) return allow;
 
+    const requests = toRequests(call);
+    if (this.gate && this.#consume(requests)) {
+      this.#repeated.add(toolCallId);
+      return allow;
+    }
     this.#flushText();
     this.#announce(call);
     // 让界面先显示这一步，再标记它的结果。
     await setImmediate();
-    const requests = toRequests(call);
     if (!(await this.#authorize(requests))) {
       return this.options.signal.aborted ? { outcome: 'cancelled' } : refuse();
     }
@@ -519,27 +588,42 @@ class Turn {
   }
 }
 
+/** 说得清是哪条命令或哪个文件，才能判断两次问的是不是同一件事。 */
+const isSpecific = ({ command, path }: ToolRequest): boolean => !!(command || path);
+
 const summaryOf = (call: ToolCall): string =>
   toRequests(call)
     .map((request) => request.summary)
     .join('\n');
 
 /** `data` 是应用数据目录里给代理用的文件夹。 */
-export function acpDriver(data: string, start: typeof prepare = prepare): AgentDriver {
+export function acpDriver(
+  data: string,
+  start: typeof prepare = prepare,
+  gateTimeout = GATE_TIMEOUT_MS,
+): AgentDriver {
   return {
     transport: 'acp',
     async *runTurn(options) {
       const runtime = RUNTIMES.find((candidate) => candidate.id === options.runtimeId);
       if (!runtime) throw new Error('找不到这个代理');
       const { model, gateway } = options;
-      const command = await start(runtime, data, {
-        ...(model ? { model } : {}),
-        ...(gateway ? { gateway } : {}),
-      });
-      const team = options.tools.length > 0 ? await startTeamServer(options.tools) : undefined;
+      let turn: Turn | undefined;
+      const gate = GATED.has(runtime.id)
+        ? await startGate(async (call) => (await turn?.decide(call)) ?? false)
+        : undefined;
+      let team: TeamServer | undefined;
       try {
-        yield* new Turn(runtime, command, options, team).run();
+        const command = await start(runtime, data, {
+          ...(model ? { model } : {}),
+          ...(gateway ? { gateway } : {}),
+          ...(gate ? { gate } : {}),
+        });
+        team = options.tools.length > 0 ? await startTeamServer(options.tools) : undefined;
+        turn = new Turn(runtime, command, options, team, gate, gateTimeout);
+        yield* turn.run();
       } finally {
+        gate?.close();
         team?.close();
       }
     },

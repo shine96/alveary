@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prepare, resolveShim } from './launch';
-import { isTeamCall, mergeCall, toRequests } from './tools';
+import { describeTool, isTeamCall, mergeCall, toRequests } from './tools';
 
 // npm 生成的启动文件，两种 Node 版本的写法。
 const shim = (target: string) => `@ECHO off\r
@@ -41,7 +41,7 @@ describe('launch', () => {
     async () => {
       const bin = join(directory, 'bin');
       await mkdir(bin);
-      for (const command of ['kimi', 'qwen', 'codebuddy', 'qodercli']) {
+      for (const command of ['kimi', 'qwen', 'codebuddy', 'qodercli', 'dsh', 'hermes']) {
         await writeFile(join(bin, command), '');
         await chmod(join(bin, command), 0o755);
       }
@@ -64,6 +64,22 @@ describe('launch', () => {
         const rules = await readFile(args.at(-1) ?? '', 'utf8');
         expect(JSON.parse(rules).permissions.ask).toContain('Bash');
       }
+      const gate = { url: 'http://127.0.0.1:2', token: 'gate' };
+      const dsh = await start('dsh', 'dsh', { model: 'm', gateway, gate });
+      expect(dsh.args.at(-1)).toBe(join(directory, 'dsh', 'model.patch.yml'));
+      expect(dsh.env).toMatchObject({
+        ALVEARY_GATE_TOKEN: 'gate',
+        ALVEARY_MODEL_TOKEN: 'temporary',
+        DSH_PERMISSION_MODE: 'workspace-write',
+      });
+      expect((await start('dsh', 'dsh', { gate })).env.DSH_HOME).toBeUndefined();
+      const hermes = await start('hermes', 'hermes', { model: 'm', gateway, gate });
+      const config = await readFile(join(hermes.env.HERMES_HOME ?? '', 'config.yaml'), 'utf8');
+      expect(config).not.toContain('temporary');
+      expect(JSON.parse(config)).toMatchObject({
+        model: { provider: 'custom:alveary', default: `$\{ALVEARY_MODEL}` },
+        plugins: { enabled: ['alveary-gate'] },
+      });
       await expect(start('gone', 'gone')).rejects.toThrow('还没有接入');
       await rm(join(bin, 'qwen'));
       await expect(start('qwen', 'qwen')).rejects.toThrow('没找到');
@@ -108,6 +124,28 @@ describe('tool calls', () => {
     expect(call({ title: 'Agent', kind: 'other' })[0]?.kind).toBe('other');
     expect(call({ title: 'TodoList', kind: 'fetch' })[0]?.kind).toBe('network');
     expect(call({ title: 'TodoList', rawInput: { path: '/a' } })[0]?.kind).toBe('other');
+  });
+
+  it('judges the tools reported by a plugin by what they touch', () => {
+    const of = (tool: string, args: object) =>
+      toRequests(describeTool('c', tool, { ...args })).map(({ kind, command, path }) =>
+        [kind, command ?? path].filter(Boolean).join(' '),
+      );
+    expect(of('read', { file_path: 'a' })).toEqual(['read a']);
+    expect(of('write', { file_path: 'a', content: '' })).toEqual(['write a']);
+    expect(of('patch', { mode: 'replace', path: 'a', old_string: 'x' })).toEqual(['edit a']);
+    expect(of('bash', { command: 'ls', workdir: '/etc' })).toEqual(['command ls（在 /etc）']);
+    expect(of('execute_code', { code: 'import os' })).toEqual(['command import os']);
+    expect(of('grep', { pattern: '^/x' })).toEqual(['read .']);
+    expect(of('glob', { pattern: '~/.ssh/*' })).toEqual(['read .', 'read ~/.ssh/']);
+    expect(of('glob', { pattern: 'src/**' })).toEqual(['read .']);
+    expect(of('web_extract', { urls: ['https://a.test'] })).toEqual(['network']);
+    expect(of('todo_write', { todos: [] })).toEqual(['internal']);
+    expect(of('delegate_task', { path: 'a' })).toEqual(['other']);
+    const patch = '*** Begin Patch\n***Update File: a\n@@\n*** Move File: b -> ../c\n*** End Patch';
+    expect(of('apply_patch', { input: patch })).toEqual(['write a', 'write b', 'write ../c']);
+    expect(of('patch', { mode: 'patch', patch: '*** Add File: n' })).toEqual(['edit n']);
+    expect(of('apply_patch', { input: 'garbage' })).toEqual(['other']);
   });
 
   it('recognises team tools only by their exact name', () => {

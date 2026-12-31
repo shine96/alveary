@@ -90,6 +90,9 @@ function instructionsFor(hive: Hive, bee: Bee, brief: string): string {
 /** 不是每个代理都能用任意模型。能用时返回 `null`。 */
 function modelProblem(bee: Bee, model: string): string | null {
   const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
+  if (runtime?.needsModel && !model) {
+    return `${bee.name} 用的 ${runtime.name} 需要指定模型，请在 Bot 详情里选一个`;
+  }
   if (!model || runtime?.transport !== 'acp') return null;
   if (runtime.ownModelsOnly) {
     return `${bee.name} 用的 ${runtime.name} 只能用自己账号的默认模型，请把模型改回默认`;

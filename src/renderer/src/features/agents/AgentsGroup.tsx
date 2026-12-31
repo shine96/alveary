@@ -47,7 +47,10 @@ export function AgentsGroup() {
                 {onThisComputer(runtime)}，通过 {TRANSPORT_LABEL[runtime.transport]} 接入
               </span>
               {canRun(runtime) && !runtime.installed && runtime.install && (
-                <code className="small block">{runtime.install}</code>
+                <code className="small block">
+                  {(window.alveary.platform === 'win32' && runtime.installWindows) ||
+                    runtime.install}
+                </code>
               )}
             </span>
           </span>

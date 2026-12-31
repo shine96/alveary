@@ -15,8 +15,12 @@ export interface RuntimeDefinition {
   preview?: boolean;
   /** 用不了“设置 → 模型”里的模型，只能用它自己账号的默认模型。 */
   ownModelsOnly?: boolean;
+  /** 由应用单独配置，用不到它自己的登录，必须选“设置 → 模型”里的模型。 */
+  needsModel?: boolean;
   /** 安装命令。 */
   install?: string;
+  /** Windows 上的安装命令，和其他系统不同时才写。 */
+  installWindows?: string;
   /** 没有登录时告诉用户怎么做，一句完整的话，不带句号。 */
   login?: string;
 }
@@ -88,6 +92,29 @@ export const RUNTIMES: readonly RuntimeDefinition[] = [
     ownModelsOnly: true,
     install: 'npm install -g @qoder-ai/qodercli',
     login: '请在终端里运行 qodercli login 登录',
+  },
+  {
+    id: 'dsh',
+    name: 'DeepSeek Harness',
+    glyph: 'S',
+    transport: 'acp',
+    command: 'dsh',
+    ready: false,
+    preview: true,
+    install: 'npm install -g @deepseek-ai/dsh',
+    login: '请给 Bot 选一个模型，或者在终端里运行 dsh web，在 Settings → Models 里填写密钥',
+  },
+  {
+    id: 'hermes',
+    name: 'Hermes',
+    glyph: 'H',
+    transport: 'acp',
+    command: 'hermes',
+    ready: false,
+    preview: true,
+    needsModel: true,
+    install: 'curl -fsSL https://hermesagent.com/install.sh | bash',
+    installWindows: 'iex (irm https://hermesagent.com/install.ps1)',
   },
   {
     id: 'gemini',

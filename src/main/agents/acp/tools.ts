@@ -94,6 +94,57 @@ export function toRequests(call: ToolCall): ToolRequest[] {
   }
 }
 
+/** DeepSeek Harness 和 Hermes 的内置工具。它们在 ACP 里不带准确的分类。 */
+const KINDS: Record<string, string> = {
+  ...{ read: 'read', read_image: 'read', read_file: 'read' },
+  ...{ glob: 'search', grep: 'search', search_files: 'search' },
+  ...{ write: 'edit', edit: 'edit', write_file: 'edit', patch: 'edit', apply_patch: 'edit' },
+  ...{ bash: 'execute', pwsh: 'execute', terminal: 'execute', execute_code: 'execute' },
+  ...{ web_fetch: 'fetch', web_search: 'fetch', web_extract: 'fetch', browser_navigate: 'fetch' },
+};
+/** 只改动代理自己的状态。`memory` 写在应用单独给它的数据目录里。 */
+const BOOKKEEPING = new Set([
+  ...['todo_write', 'skill', 'get_goal', 'create_goal', 'update_goal', 'list_agents'],
+  ...['todo', 'memory', 'session_search', 'skill_view', 'skills_list', 'clarify'],
+]);
+
+/** 把插件报来的工具名和参数写成 ACP 的样子，后面用同一套判断。 */
+export function describeTool(id: string, tool: string, args: Json): ToolCall {
+  const call: ToolCall = { toolCallId: id, title: tool, rawInput: args };
+  if (BOOKKEEPING.has(tool)) return { ...call, kind: 'think' };
+  const kind = KINDS[tool];
+  if (kind === 'execute') {
+    const text = String(commandOf(args) ?? args.code ?? '');
+    const command = args.workdir ? `${text}（在 ${args.workdir}）` : text;
+    return { ...call, kind, rawInput: { command } };
+  }
+  if (kind === 'search') {
+    // 按文件名搜索时，样式里也能写别处的路径。
+    const pattern = tool === 'glob' || args.target === 'files' ? String(args.pattern ?? '') : '';
+    const elsewhere = /^([/~\\]|[a-z]:)|\.\./i.test(pattern);
+    const fixed = elsewhere && pattern.replace(/[^/\\]*[*?[{].*$/, '');
+    // 省略时搜索当前文件夹。
+    const locations = [{ path: args.path || '.' }, ...(fixed ? [{ path: fixed }] : [])];
+    return { ...call, kind, rawInput: {}, locations };
+  }
+  if (kind === 'fetch') {
+    const target = args.url ?? args.urls ?? args.query;
+    return { ...call, kind, rawInput: { url: [target].flat().join('、') } };
+  }
+  const patch = args.patch ?? args.input;
+  if (kind === 'edit' && typeof patch === 'string') {
+    const files = [...patch.matchAll(/^\s*\*{3}\s*(Add|Update|Delete|Move)\b[^:\n]*:(.+)$/gim)];
+    const paths = files.flatMap(([, , names = '']) => names.split(' -> ')).map((n) => n.trim());
+    // 删除和移动要按更严的规则判断。
+    const risky = files.some(([, verb = '']) => /delete|move/i.test(verb));
+    const locations = [...paths, args.path, args.file_path]
+      .filter(Boolean)
+      .map((path) => ({ path }));
+    return { ...call, kind: risky ? 'delete' : 'edit', rawInput: {}, locations };
+  }
+  return kind ? { ...call, kind } : call;
+}
+
 /**
  * 是不是我们自己提供的协作工具。服务器名字是随机的，别的 MCP 服务器冒充不了。
  * 只认工具名开头的位置：标题的其余部分可能是模型写的。

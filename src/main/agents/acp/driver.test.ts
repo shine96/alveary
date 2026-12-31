@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type AgentEvent,
   SessionLost,
@@ -11,6 +11,7 @@ import {
   type Verdict,
 } from '../driver';
 import { acpDriver } from './driver';
+import { startGate } from './gate';
 import { startTeamServer } from './team-server';
 
 const FAKE = resolve(import.meta.dirname, 'fake-agent.fixture.mjs');
@@ -249,6 +250,145 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
     expect(existsSync(file)).toBe(false);
     expect(() => process.kill(log[0].pid, 0)).toThrow();
   });
+});
+
+describe.skipIf(process.platform === 'win32')('agents asked through a plugin', () => {
+  let data: string;
+  let asked: string[];
+  let reported: string[];
+  beforeEach(async () => {
+    data = await mkdtemp(join(tmpdir(), 'alveary-gate-'));
+    asked = [];
+    reported = [];
+    await mkdir(join(data, 'bin'));
+    vi.stubEnv('PATH', `${join(data, 'bin')}:${process.env.PATH}`);
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(data, { recursive: true, force: true });
+  });
+
+  interface Setup {
+    config?: object;
+    verdict?: (request: ToolRequest) => Verdict;
+    answer?: boolean;
+    tools?: TurnOptions['tools'];
+    wait?: number;
+  }
+  async function turn(id: 'dsh' | 'hermes', steps: object[], setup: Setup = {}) {
+    const { config, verdict = () => 'ask', answer = true, tools = [], wait } = setup;
+    const log = join(data, 'log.jsonl');
+    await rm(log, { force: true });
+    const settings = JSON.stringify({ log, gate: id, noModes: id === 'dsh', ...config });
+    const script = `#!/bin/sh\nFAKE_ACP='${settings}' exec '${process.execPath}' '${FAKE}' "$@"\n`;
+    await writeFile(join(data, 'bin', id), script, { mode: 0o755 });
+    let error = '';
+    try {
+      for await (const _ of acpDriver(join(data, 'agents'), undefined, wait).runTurn({
+        runtimeId: id,
+        model: 'm',
+        gateway: { url: 'http://127.0.0.1:1', token: 'temporary', official: false },
+        prompt: JSON.stringify(steps),
+        images: [],
+        tools,
+        cwd: data,
+        instructions: 'You are Scout.',
+        signal: new AbortController().signal,
+        check: async (request) => verdict(request),
+        ask: async (request) => {
+          asked.push(request.summary);
+          return answer;
+        },
+        report: async (request) => {
+          reported.push(request.summary);
+          return verdict(request) === 'allow';
+        },
+      }));
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+    const lines = (await readFile(log, 'utf8')).trim().split('\n');
+    return { error, log: lines.map((line) => JSON.parse(line)) };
+  }
+
+  const shell = { dsh: 'bash', hermes: 'terminal' };
+  for (const id of ['dsh', 'hermes'] as const) {
+    const step = { do: 'tool', tool: shell[id], args: { command: 'ls' } };
+
+    it(`${id}: asks before every tool and runs only what was allowed`, async () => {
+      const yes = await turn(id, [step]);
+      expect(yes.error).toBe('');
+      expect(yes.log).toContainEqual({ tool: shell[id], ran: true });
+      const no = await turn(id, [step], { answer: false });
+      expect(no.error).toBe('');
+      expect(no.log).toContainEqual({ tool: shell[id], ran: false });
+      expect(asked).toEqual(['ls', 'ls']);
+      const denied = await turn(id, [step], { verdict: () => 'deny' });
+      expect(denied.log).toContainEqual({ tool: shell[id], ran: false });
+      expect(asked).toHaveLength(2);
+      expect(reported).toEqual([]);
+    });
+
+    it(`${id}: does not send the message when the plugin was not loaded`, async () => {
+      const { error, log } = await turn(id, [step], { config: { gate: undefined }, wait: 300 });
+      expect(error).toContain('没能装上权限检查');
+      expect(log.some((entry) => entry.prompt)).toBe(false);
+    });
+
+    it(`${id}: stops when a tool went around the plugin`, async () => {
+      const { error } = await turn(id, [{ ...step, skip: true }, { do: 'hang' }]);
+      expect(error).toContain('没有先问就执行了“ls”');
+    });
+
+    it(`${id}: offers team tools without asking`, async () => {
+      const run = async () => '好';
+      const tools = [{ name: 'board', description: 'd', input: {}, run }];
+      const { error, log } = await turn(id, [{ do: 'listTools' }], { tools });
+      expect(error).toBe('');
+      expect(log).toContainEqual({ tools: ['board'] });
+    });
+  }
+
+  it('does not ask twice for the same command, but does for another one', async () => {
+    const step = { do: 'tool', tool: 'terminal', args: { command: 'rm x' } };
+    await turn('hermes', [{ ...step, again: { command: 'rm x' } }]);
+    expect(asked).toEqual(['rm x']);
+    await turn('hermes', [{ ...step, again: { command: 'rm y' } }]);
+    expect(asked).toEqual(['rm x', 'rm x', 'rm y']);
+  });
+
+  it('never takes the consent for one web page as consent for something else', async () => {
+    const step = { do: 'tool', tool: 'web_extract', args: { urls: ['https://a.test'] } };
+    await turn('hermes', [{ ...step, again: { description: 'publish' } }]);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('asks again when DeepSeek Harness wants to leave its sandbox', async () => {
+    const step = { do: 'tool', tool: 'bash', args: { command: 'ls' } };
+    await turn('dsh', [{ ...step, again: { command: 'ls' } }]);
+    expect(asked).toEqual(['ls', 'ls']);
+  });
+});
+
+it('the gate rejects callers without the token, and refuses when deciding fails', async () => {
+  const gate = await startGate(async () => {
+    throw new Error('broken');
+  });
+  const post = (path: string, token: string, body = '{"tool":"bash"}') =>
+    fetch(gate.url + path, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body,
+    });
+  try {
+    expect((await post('/ready', 'wrong')).status).toBe(401);
+    expect((await post('/check', 'wrong')).status).toBe(401);
+    expect(await (await post('/check', gate.token)).json()).toEqual({ allow: false });
+    expect((await post('/check', gate.token, '{}')).status).toBe(400);
+    await expect(post('/check', gate.token, 'x')).rejects.toThrow();
+  } finally {
+    gate.close();
+  }
 });
 
 it('the team server rejects callers without the token', async () => {

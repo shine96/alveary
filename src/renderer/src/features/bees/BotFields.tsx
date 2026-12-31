@@ -91,12 +91,14 @@ export function BotFields({ profile, providers, onChange }: BotFieldsProps) {
         hint={
           runtime?.ownModelsOnly
             ? `${runtime.name} 使用自己账号的默认模型。`
-            : '更多模型在“设置 → 模型”里添加。'
+            : runtime?.needsModel
+              ? `${runtime.name} 必须选一个模型，在“设置 → 模型”里添加。`
+              : '更多模型在“设置 → 模型”里添加。'
         }
       >
         <ModelSelect
           value={profile.model}
-          defaultLabel="代理的默认模型"
+          defaultLabel={runtime?.needsModel ? '还没选择' : '代理的默认模型'}
           providers={runtime?.ownModelsOnly ? [] : providers}
           claude={!acp}
           onChange={(model) => onChange({ model })}

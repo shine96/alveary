@@ -31,7 +31,7 @@ Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群
 - 用 ⌘K 搜索 Bot、记忆、通信和决策
 - 接入各大模型厂商：Anthropic、OpenAI、Gemini、Grok、DeepSeek、通义千问、Kimi、智谱、豆包、MiniMax、混元、千帆、小米 MiMo、阶跃星辰、硅基流动、OpenRouter，也可以添加自定义供应商
 - 密钥加密保存在本机，Bot 读不到
-- 检测本机安装的代理，可以试用 Kimi Code、Qwen Code、CodeBuddy Code 和 Qoder CLI
+- 检测本机安装的代理，可以试用 Kimi Code、Qwen Code、CodeBuddy Code、Qoder CLI、DeepSeek Harness 和 Hermes
 - 三套主题：暖白纸感、冷灰、深色
 
 其他代理还在做，完整清单见 [docs/ROADMAP.md](docs/ROADMAP.md)。每个版本改了什么，见 [CHANGELOG.md](CHANGELOG.md)。

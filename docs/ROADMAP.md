@@ -37,8 +37,8 @@
 - [ ] 会话页查看文件改动
 - [ ] Codex（`codex app-server`）
 - [ ] Pi（`pi --mode rpc`）
-- [x] ACP：Kimi Code、Qwen Code、CodeBuddy Code、Qoder CLI（试用）
-- [ ] 用真实的国内代理联调（目前只用模拟代理测过）
+- [x] ACP：Kimi Code、Qwen Code、CodeBuddy Code、Qoder CLI、DeepSeek Harness、Hermes（试用）
+- [ ] 用真实的 ACP 代理联调（目前只用模拟代理测过）
 - [ ] 用自定义命令接入其他 ACP 代理
 - [x] 内建各大模型厂商，magpie 等作为自定义供应商
 - [ ] 显示 magpie 的额度

@@ -25,7 +25,11 @@ function nvmFolders(home: string): string[] {
 export function searchPath(path = process.env.PATH ?? '', home = homedir()): string[] {
   const extra =
     process.platform === 'win32'
-      ? [join(home, '.local', 'bin'), join(home, 'AppData', 'Roaming', 'npm')]
+      ? [
+          join(home, '.local', 'bin'),
+          join(home, 'AppData', 'Roaming', 'npm'),
+          join(home, 'AppData', 'Local', 'hermes', 'bin'),
+        ]
       : [
           join(home, '.local/bin'),
           join(home, '.bun/bin'),

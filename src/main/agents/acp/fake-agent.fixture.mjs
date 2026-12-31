@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // 模拟的 ACP 代理，消息形状按 Kimi Code 和 Qwen Code 的文档与源码写。
 // 用户消息最后一行是 JSON 数组，每项是一步：见下面的 STEPS。
+import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 
 if (process.argv.includes('--version')) {
   console.log('9.9.9');
@@ -60,7 +63,76 @@ const allowed = async (toolCall, options = PERMISSION) => {
   return result.outcome.optionId === 'approve_once';
 };
 
+/** 像 DeepSeek Harness 那样装上 `--patch` 旁边的插件。返回插件是否放行。 */
+async function loadDsh() {
+  const patch = process.argv[process.argv.indexOf('--patch') + 1];
+  const plugin = await import(pathToFileURL(join(dirname(patch), 'gate.mjs')).href);
+  const hooks = {};
+  await plugin.apply({
+    on: (name, run) => {
+      hooks[name] = run;
+    },
+  });
+  return async (callId, name, args) => {
+    const { signal } = new AbortController();
+    const exec = { callId, name, arguments: args, signal };
+    return (
+      (await hooks['tools/pre-execute'](exec, async () => ({ kind: 'allow' }))).kind === 'allow'
+    );
+  };
+}
+
+const HERMES_HOST = `
+import importlib.util, json, os, sys
+path = os.path.join(os.environ["HERMES_HOME"], "plugins", "alveary-gate", "__init__.py")
+spec = importlib.util.spec_from_file_location("gate", path)
+plugin = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plugin)
+hooks = {}
+class Context:
+    def register_hook(self, name, run): hooks[name] = run
+plugin.register(Context())
+print("ready", flush=True)
+for line in sys.stdin:
+    call = json.loads(line)
+    answer = hooks["pre_tool_call"](tool_name=call["tool"], args=call["args"], tool_call_id="x", task_id="t")
+    print(json.dumps(answer), flush=True)
+`;
+/** 像 Hermes 那样装上数据目录里的插件。 */
+async function loadHermes() {
+  const python = spawn('python3', ['-c', HERMES_HOST], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const lines = createInterface({ input: python.stdout })[Symbol.asyncIterator]();
+  await lines.next();
+  return async (_id, tool, args) => {
+    python.stdin.write(`${JSON.stringify({ tool, args })}\n`);
+    return JSON.parse((await lines.next()).value) === null;
+  };
+}
+let gate;
+
 const STEPS = {
+  // 靠插件逐项询问的代理用一次工具。`skip` 是没有经过插件，`again` 是它自己又问一遍。
+  tool: async ({ tool, args, skip, again }) => {
+    const toolCallId = `c${++calls}`;
+    const hermes = config.gate === 'hermes';
+    const title = hermes ? `${tool}: ${Object.values(args)[0]}` : tool;
+    const passed = skip || (await gate(hermes ? 'other-id' : toolCallId, tool, args));
+    update({
+      sessionUpdate: 'tool_call',
+      toolCallId,
+      title,
+      kind: 'other',
+      rawInput: args,
+      status: 'in_progress',
+    });
+    const call = { toolCallId: `perm-${calls}`, title: 'check', kind: 'execute', rawInput: again };
+    const ran = passed && (!again || (await allowed(call)));
+    log({ tool, ran });
+    // Hermes 被拦下时也可能报告“完成”。
+    const status = ran || hermes ? 'completed' : 'failed';
+    update({ sessionUpdate: 'tool_call_update', toolCallId, status });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  },
   say: async ({ text }) => say(text),
   think: async ({ text }) =>
     update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } }),
@@ -169,8 +241,9 @@ const METHODS = {
     },
     authMethods: [],
   }),
-  'session/new': (params) => {
+  'session/new': async (params) => {
     if (config.loggedOut) throw { code: -32000, message: 'Authentication required' };
+    if (config.gate) gate = await { dsh: loadDsh, hermes: loadHermes }[config.gate]();
     servers = params.mcpServers;
     return session();
   },
