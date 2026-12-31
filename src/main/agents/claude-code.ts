@@ -208,6 +208,9 @@ export const claudeCodeDriver: AgentDriver = {
     }
 
     const names = new Set<string>();
+    let thinking = false;
+    /** 已经逐段发过，收到完整内容时不再发一遍。 */
+    let streamed = false;
     try {
       const executable = bundledExecutable();
       const messages = query({
@@ -229,6 +232,9 @@ export const claudeCodeDriver: AgentDriver = {
             snapshot: false,
           },
           ...(options.tools.length > 0 ? { mcpServers: { team: teamServer(options.tools) } } : {}),
+          // 默认不返回思考内容。旧模型不支持 adaptive，Claude Code 会自己换成合适的参数。
+          thinking: { type: 'adaptive', display: 'summarized' },
+          includePartialMessages: true,
           ...(options.effort ? { effort: options.effort } : {}),
           ...(options.model ? { model: options.model } : {}),
           ...(options.resume ? { resume: options.resume } : {}),
@@ -243,9 +249,32 @@ export const claudeCodeDriver: AgentDriver = {
       for await (const message of messages) {
         if (message.type === 'system' && message.subtype === 'init') {
           yield { type: 'session', id: message.session_id };
+        } else if (message.type === 'stream_event') {
+          const { event } = message;
+          if (event.type === 'content_block_start' && event.content_block.type === 'thinking') {
+            thinking = true;
+            // 和前一段思考隔开。
+            yield { type: 'thinking', text: '\n\n' };
+          } else if (
+            event.type === 'content_block_delta' &&
+            event.delta.type === 'thinking_delta'
+          ) {
+            streamed = true;
+            yield { type: 'thinking', text: event.delta.thinking };
+          } else if (event.type === 'content_block_stop' && thinking) {
+            thinking = false;
+            yield { type: 'thinking-end' };
+          }
         } else if (message.type === 'assistant') {
           if (message.error) continue;
           for (const block of message.message.content) {
+            if (block.type === 'thinking') {
+              if (!streamed && block.thinking) {
+                yield { type: 'thinking', text: block.thinking };
+                yield { type: 'thinking-end' };
+              }
+              streamed = false;
+            }
             if (block.type === 'text' && block.text.trim())
               yield { type: 'text', text: block.text };
             // 协作工具由会话层显示成 Bot 之间的消息。

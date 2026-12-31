@@ -80,6 +80,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - ACP 代理用自己的账号登录，会读到自己的设置，所以有三层限制，都不能去掉：强制 `default` 模式，切不过去就不执行；文件和终端操作由我们代为执行，执行前重新判断；没有先问就做完的操作用 `report` 检查，规则不允许就停下。
 - 对 ACP 代理只选“允许一次”，不选长期放行。
 - 每种接入方式实现 `src/main/agents/driver.ts` 里的 `AgentDriver`，把各自的协议翻译成 `AgentEvent`。界面和治理层不能出现某个代理专有的字段。
+- 思考内容用 `thinking` 和 `thinking-end` 事件传给会话层，由它合成一段。Claude Code 要设 `display: 'summarized'` 才会返回思考内容。
 - 解析 stdio 用 `JsonlDecoder`，不要用 `node:readline`，它会在 U+2028 和 U+2029 处误断行。
 - 启动子进程用参数数组，不拼接 shell 字符串。
 - 从访达启动时拿不到 shell 的 PATH，找命令要用 `searchPath()`。
@@ -91,6 +92,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 密钥用 `safeStorage` 加密后存在应用数据目录的 `providers.json`，只能写入，不能通过 IPC 读回。改了接口地址要重新填密钥。
 - 代理不直接连厂商。`src/main/providers/gateway.ts` 在本机转发，代理只拿到一次性令牌，这样 Bot 的命令读不到真实密钥。不要把密钥放进代理的环境变量。
 - 接口格式有三种：`anthropic` 原样转发，`chat` 和 `responses` 由 `convert.ts` 转换。OpenAI 的新模型只有 `responses` 支持边思考边用工具。Gemini 要求带回 `thought_signature`。
+- `chat` 接口的 `reasoning_content` 转成带 `alveary:` 签名的思考块，由 Claude Code 存进会话再带回来。DeepSeek、Kimi 和 GLM 用工具时缺了它会报错。这种思考块不能发给 `anthropic` 接口，签名不对。
 - 本机地址用 `node:http` 请求，因为 magpie 会拒绝带浏览器特征头的请求；外网用 Electron 的 `net.fetch`，它走系统代理。
 
 ## 安全底线
@@ -112,6 +114,7 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 标志最小 24px，应用图标最小 16px。字标用 Fraunces 500，字距 0.02em。
 - 界面文案用中文，蜂巢术语保留英文。按钮写清楚会发生什么，不用 emoji。
 - 输入框只放必要的按钮：Bot 对话只有“发送”，模型和思考程度在 Bot 详情里设置；项目对话多一个模型选择。添加文件、图片、使用 skill、清空对话都在 `/` 菜单里，新操作也加在那里，识别规则在 `slash.ts`。
+- Bot 的回答用 `components/Markdown.tsx` 显示：不用 innerHTML，HTML 显示成文字，不加载图片（地址由模型给出，会泄露内容），链接只认 http 和 https，用系统浏览器打开。
 - 没实现的功能不要做成能点的样子。不内置示例数据。
 
 ## 版本与发布

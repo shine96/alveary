@@ -78,6 +78,20 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
     return { events, error, lost, log: lines.map((line) => JSON.parse(line)) };
   }
 
+  it('passes thinking on, apart from the answer', async () => {
+    const { events } = await turn([
+      { do: 'think', text: 'hm' },
+      { do: 'think', text: 'm' },
+      { do: 'say', text: 'yes' },
+    ]);
+    expect(events.filter((event) => event.type !== 'session')).toEqual([
+      { type: 'thinking', text: 'hm' },
+      { type: 'thinking', text: 'm' },
+      { type: 'thinking-end' },
+      { type: 'text', text: 'yes' },
+    ]);
+  });
+
   it('forces the asking mode, sends the instructions and joins streamed text', async () => {
     const result = await turn([
       { do: 'say', text: 'Hel' },

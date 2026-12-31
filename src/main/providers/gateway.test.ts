@@ -131,6 +131,29 @@ describe('ModelGateway', () => {
     expect(await (await post(await open(), { stream: true })).text()).toContain('event: error');
   });
 
+  it('drops what a model refuses, and remembers it', async () => {
+    connection.protocol = 'responses';
+    const done = 'data: {"type":"response.completed","response":{}}\n\n';
+    reply = {
+      get status() {
+        const { include, reasoning } = (seen.at(-1)?.body ?? {}) as Record<string, unknown>;
+        this.body = include
+          ? '{"error":{"message":"Encrypted content is not supported"}}'
+          : reasoning
+            ? '{"error":{"message":"Unsupported parameter: reasoning.summary"}}'
+            : done;
+        return include || reasoning ? 400 : 200;
+      },
+      body: '',
+    };
+    const route = await open();
+    expect((await post(route)).status).toBe(200);
+    expect(seen).toHaveLength(3);
+    expect(seen[0]?.body).toMatchObject({ reasoning: { summary: 'auto' } });
+    expect((await post(route)).status).toBe(200);
+    expect(seen).toHaveLength(4);
+  });
+
   it('uses the own account of Claude Code without a provider', async () => {
     expect(await gateway.open('opus')).toBeNull();
     await expect(gateway.open('gone:model')).rejects.toThrow('已经删除');

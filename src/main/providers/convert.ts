@@ -10,6 +10,8 @@ type Json = Record<string, unknown>;
 /** 上游回复里的一段，两种格式都先翻译成它。 */
 export type Part =
   | { type: 'text'; text: string }
+  /** `signature` 省略时只用来显示，不带回给模型。 */
+  | { type: 'thinking'; text: string; signature?: string }
   | { type: 'tool'; id: string; name: string; input: string }
   | {
       type: 'end';
@@ -46,6 +48,33 @@ export interface Target {
   /** 不同供应商和模型的思考内容不能混用。 */
   scope: string;
   memory: ReplayMemory;
+}
+
+/**
+ * 我们转换出来的思考内容用它当签名开头，说明不是 Anthropic 签发的。
+ * Claude Code 会把思考内容连同签名存进会话，之后原样带回来，重启后也在。
+ */
+export const THINKING_MARK = 'alveary:';
+const DISPLAY_ONLY = `${THINKING_MARK}display`;
+const signatureOf = (target: Target) => `${THINKING_MARK}${target.scope}`;
+
+/** 去掉我们转换出来的思考内容。别家的接口会因为签名不对而报错。 */
+export function dropConvertedThinking(body: Json): Json {
+  if (!Array.isArray(body.messages)) return body;
+  return {
+    ...body,
+    messages: body.messages.map((message: Json) =>
+      Array.isArray(message.content)
+        ? {
+            ...message,
+            content: message.content.filter(
+              (block: Json) =>
+                block.type !== 'thinking' || !string(block.signature).startsWith(THINKING_MARK),
+            ),
+          }
+        : message,
+    ),
+  };
 }
 
 const object = (value: unknown): Json =>
@@ -148,10 +177,16 @@ export function toChatRequest(body: Json, target: Target): Json {
             ...(extra ? { extra_content: extra } : {}),
           };
         });
+      // DeepSeek、Kimi 和 GLM 要求用工具时把思考内容带回去，否则会报错。
+      const reasoning = content
+        .filter((b) => b.type === 'thinking' && b.signature === signatureOf(target))
+        .map((b) => string(b.thinking))
+        .join('');
       if (!text && calls.length === 0) continue;
       messages.push({
         role: 'assistant',
         content: text || null,
+        ...(reasoning ? { reasoning_content: reasoning } : {}),
         ...(calls.length > 0 ? { tool_calls: calls } : {}),
       });
       continue;
@@ -299,7 +334,8 @@ export function toResponsesRequest(body: Json, target: Target): Json {
     ...(schema
       ? { text: { format: { type: 'json_schema', name: 'output', schema, strict: false } } }
       : {}),
-    ...(target.effort ? { reasoning: { effort: target.effort } } : {}),
+    // 不要求的话不会返回思考内容。
+    reasoning: { summary: 'auto', ...(target.effort ? { effort: target.effort } : {}) },
   };
 }
 
@@ -353,6 +389,13 @@ export async function* readChat(events: AsyncIterable<Json>, target: Target): As
     if (!choice) continue;
     if (choice.finish_reason) finish = string(choice.finish_reason);
     const delta = object(choice.delta);
+    // DeepSeek、Kimi、GLM 和 Qwen 用 reasoning_content，OpenRouter 用 reasoning。
+    if (delta.reasoning_content) {
+      const signature = signatureOf(target);
+      yield { type: 'thinking', text: string(delta.reasoning_content), signature };
+    } else if (typeof delta.reasoning === 'string' && delta.reasoning) {
+      yield { type: 'thinking', text: delta.reasoning };
+    }
     const text = blocks(delta.content ?? '')
       .map((block) => string(block.text))
       .join('');
@@ -399,6 +442,7 @@ export async function* readResponses(
   target: Target,
 ): AsyncGenerator<Part> {
   let reasoning: Json[] = [];
+  let summary: unknown;
   for await (const event of events) {
     const item = object(event.item);
     switch (event.type) {
@@ -406,6 +450,15 @@ export async function* readResponses(
       case 'response.refusal.delta':
         yield { type: 'text', text: string(event.delta) };
         break;
+      case 'response.reasoning_summary_text.delta':
+      case 'response.reasoning_text.delta': {
+        // 摘要分成几段，段与段之间没有换行。
+        const part = `${event.item_id}/${event.summary_index ?? event.content_index}`;
+        const gap = summary !== undefined && summary !== part ? '\n\n' : '';
+        summary = part;
+        yield { type: 'thinking', text: gap + string(event.delta) };
+        break;
+      }
       case 'response.output_item.done':
         if (item.type === 'reasoning') reasoning.push(item);
         if (item.type === 'function_call') {
@@ -467,19 +520,33 @@ export async function* toMessageEvents(
     },
   };
   let index = 0;
-  let writing = false;
+  let writing: 'text' | 'thinking' | null = null;
+  let signature = '';
   let usedTool = false;
   for await (const part of parts) {
-    if (writing && part.type !== 'text') {
+    if (writing && part.type !== writing) {
+      if (writing === 'thinking') {
+        const delta = { type: 'signature_delta', signature };
+        yield { type: 'content_block_delta', index, delta };
+      }
       yield { type: 'content_block_stop', index };
       index += 1;
-      writing = false;
+      writing = null;
     }
-    if (part.type === 'text') {
+    if (part.type === 'thinking') {
+      if (!writing) {
+        const block = { type: 'thinking', thinking: '', signature: '' };
+        yield { type: 'content_block_start', index, content_block: block };
+      }
+      writing = 'thinking';
+      signature = part.signature ?? DISPLAY_ONLY;
+      const delta = { type: 'thinking_delta', thinking: part.text };
+      yield { type: 'content_block_delta', index, delta };
+    } else if (part.type === 'text') {
       if (!writing) {
         yield { type: 'content_block_start', index, content_block: { type: 'text', text: '' } };
       }
-      writing = true;
+      writing = 'text';
       yield { type: 'content_block_delta', index, delta: { type: 'text_delta', text: part.text } };
     } else if (part.type === 'tool') {
       usedTool = true;
@@ -523,6 +590,9 @@ export async function toMessage(events: AsyncIterable<Json & { type: string }>):
     else if (event.type === 'content_block_start') content.push({ ...object(event.content_block) });
     else if (event.type === 'content_block_delta' && block) {
       if (delta.type === 'text_delta') block.text = string(block.text) + string(delta.text);
+      else if (delta.type === 'thinking_delta')
+        block.thinking = string(block.thinking) + string(delta.thinking);
+      else if (delta.type === 'signature_delta') block.signature = delta.signature;
       else block.input = JSON.parse(string(delta.partial_json));
     } else if (event.type === 'message_delta') {
       message = { ...message, ...delta, usage: event.usage };

@@ -62,6 +62,8 @@ const allowed = async (toolCall, options = PERMISSION) => {
 
 const STEPS = {
   say: async ({ text }) => say(text),
+  think: async ({ text }) =>
+    update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } }),
   // 先问，再把命令交给客户端运行。
   bash: async ({ command, silent, actual = command }) => {
     const toolCallId = `c${++calls}`;

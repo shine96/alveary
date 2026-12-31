@@ -58,6 +58,7 @@ class Turn {
   #live = false;
   #over = false;
   #text = '';
+  #thinking = false;
   #messageId: unknown;
 
   constructor(
@@ -307,8 +308,18 @@ class Turn {
   #onUpdate(update: Json): void {
     if (!this.#live) return;
     switch (update.sessionUpdate) {
+      case 'agent_thought_chunk': {
+        const { type, text } = asObject(update.content);
+        if (type !== 'text' || !text) break;
+        this.#flushText();
+        this.#thinking = true;
+        this.#emit({ type: 'thinking', text: String(text) });
+        break;
+      }
       case 'agent_message_chunk': {
         const content = asObject(update.content);
+        if (this.#thinking) this.#emit({ type: 'thinking-end' });
+        this.#thinking = false;
         if (update.messageId != null && update.messageId !== this.#messageId) this.#flushText();
         this.#messageId = update.messageId ?? this.#messageId;
         if (content.type === 'text') this.#text += String(content.text ?? '');

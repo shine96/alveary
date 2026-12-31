@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import type { Theme } from '@shared/settings';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 
 /** 首帧背景和 Windows 窗口按钮的颜色。与 tokens.css 的 --bg 和 --ink 保持一致。 */
 const COLORS: Record<Theme, { background: string; ink: string }> = {
@@ -65,7 +65,11 @@ export function createWindow(theme: Theme): BrowserWindow {
   window.once('ready-to-show', () => window.show());
 
   // 界面只加载自己的页面：不开新窗口，也不跳走。
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // 回答里的网页链接用系统浏览器打开。其他协议可能启动本机程序，一律不理。
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
 
   loadInterface(window);

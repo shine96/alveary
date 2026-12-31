@@ -6,6 +6,7 @@ import type { Effort } from '@shared/session';
 import type { Gateway } from '../agents/driver';
 import { authHeaders, type Connection, describeFailure, isRejectedKey } from './connection';
 import {
+  dropConvertedThinking,
   ReplayMemory,
   readChat,
   readEvents,
@@ -44,6 +45,8 @@ const CONTEXT_ERROR =
 export class ModelGateway {
   readonly #routes = new Map<string, Route>();
   readonly #memory = new ReplayMemory();
+  /** 不接受某个参数的模型，记下来免得每次都先失败一回。 */
+  readonly #refused = new Map<string, Set<string>>();
   #server: Promise<Server> | undefined;
 
   constructor(
@@ -150,7 +153,7 @@ export class ModelGateway {
       connection,
       `${connection.baseUrl}${url.pathname}${url.search}`,
       headers,
-      { ...body, model },
+      { ...dropConvertedThinking(body), model },
       response,
       signal,
     );
@@ -194,15 +197,23 @@ export class ModelGateway {
       ...authHeaders(connection),
     };
     const converted = chat ? toChatRequest(body, target) : toResponsesRequest(body, target);
-    let upstream = await this.#request(connection, url, headers, converted, response, signal);
-    if (!upstream) return;
-    if (upstream.status === 400 && 'include' in converted) {
-      // 不会思考的模型不接受 include。
-      const text = await readText(upstream.body, MAX_ERROR);
-      if (!/encrypted/i.test(text)) return failWith(connection, 400, text, response);
-      const { include: _, ...rest } = converted;
-      upstream = await this.#request(connection, url, headers, rest, response, signal);
+    const refused = this.#refused.get(target.scope) ?? new Set<string>();
+    this.#refused.set(target.scope, refused);
+    let upstream: Incoming | null;
+    while (true) {
+      const sent = withoutRefused(converted, refused);
+      upstream = await this.#request(connection, url, headers, sent, response, signal);
       if (!upstream) return;
+      if (upstream.status !== 400 || chat) break;
+      const text = await readText(upstream.body, MAX_ERROR);
+      // 不会思考的模型两样都不接受，没有验证过的 OpenAI 组织不能要思考摘要。
+      const problem = /encrypted/i.test(text)
+        ? 'include'
+        : /summary|reasoning/i.test(text)
+          ? 'summary'
+          : '';
+      if (!problem || refused.has(problem)) return failWith(connection, 400, text, response);
+      refused.add(problem);
     }
     if (upstream.status >= 400) return failUpstream(connection, upstream, response);
 
@@ -255,6 +266,20 @@ export class ModelGateway {
       return null;
     }
   }
+}
+
+/** 去掉这个模型不接受的参数。 */
+function withoutRefused(
+  { include, reasoning, ...body }: Record<string, unknown>,
+  refused: Set<string>,
+): Record<string, unknown> {
+  const { summary, ...rest } = (reasoning ?? {}) as Record<string, unknown>;
+  const kept = { ...rest, ...(summary && !refused.has('summary') ? { summary } : {}) };
+  return {
+    ...body,
+    ...(include && !refused.has('include') ? { include } : {}),
+    ...(Object.keys(kept).length > 0 ? { reasoning: kept } : {}),
+  };
 }
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));

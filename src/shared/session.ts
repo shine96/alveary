@@ -55,6 +55,15 @@ export type SessionItem =
     }
   | { id: string; kind: 'agent'; beeId: string; text: string }
   | { id: string; kind: 'error'; beeId: string; text: string }
+  /** 代理给出的思考过程，通常是摘要。`seconds` 在结束后才准确。 */
+  | {
+      id: string;
+      kind: 'thinking';
+      beeId: string;
+      text: string;
+      state: 'running' | 'done';
+      seconds: number;
+    }
   /** Bot 之间派活、认领或传话。`to` 是 Bot 的 id，或 `hive`。 */
   | {
       id: string;

@@ -21,6 +21,12 @@ const item = z.discriminatedUnion('kind', [
   z.object({ ...said, kind: z.literal('error') }),
   z.object({
     ...said,
+    kind: z.literal('thinking'),
+    state: z.enum(['running', 'done']),
+    seconds: z.number(),
+  }),
+  z.object({
+    ...said,
     kind: z.literal('team'),
     to: id,
     act: z.enum(['assign', 'claim', 'tell']),
@@ -63,6 +69,7 @@ type Key = Pick<Conversation, 'hiveId' | 'threadId'>;
 /** 退出时还没做完的事，重新打开后都已经停下。 */
 function settle(one: SessionItem): SessionItem {
   if (one.kind === 'tool' && one.state === 'running') return { ...one, state: 'failed' };
+  if (one.kind === 'thinking') return { ...one, state: 'done' };
   if (one.kind === 'approval' && one.state === 'pending') return { ...one, state: 'denied' };
   return one;
 }

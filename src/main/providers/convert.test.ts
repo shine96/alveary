@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dropConvertedThinking,
   type Part,
   ReplayMemory,
   readChat,
@@ -199,6 +200,43 @@ describe('readChat', () => {
     expect(options.memory.get('p:m:a')).toBe(1);
   });
 
+  it('hands thinking to Claude Code and gets it back for the same model only', async () => {
+    const options = target();
+    const parts = readChat(
+      stream<Record<string, unknown>>(
+        { choices: [{ delta: { reasoning_content: 'let ' } }] },
+        { choices: [{ delta: { reasoning_content: 'me see' } }] },
+        call({ index: 0, id: 'a', function: { name: 'F', arguments: '{}' } }),
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+      ),
+      options,
+    );
+    const { role, content } = await toMessage(toMessageEvents(parts, 'm'));
+    expect(content).toMatchObject([{ type: 'thinking', thinking: 'let me see' }, { id: 'a' }]);
+    const body = { messages: [{ role, content }] };
+    expect(toChatRequest(body, options).messages).toMatchObject([
+      { reasoning_content: 'let me see', tool_calls: [{ id: 'a' }] },
+    ]);
+    const other = toChatRequest(body, target({ scope: 'q:m' }));
+    expect(JSON.stringify(other)).not.toContain('let me see');
+    expect(dropConvertedThinking(body).messages).toMatchObject([{ content: [{ id: 'a' }] }]);
+    expect(dropConvertedThinking(conversation).messages).toEqual(conversation.messages);
+  });
+
+  it('only shows thinking that does not need to be sent back', async () => {
+    const delta = { reasoning: 'hm', reasoning_details: [{ text: 'hm' }] };
+    const parts = readChat(
+      stream<Record<string, unknown>>(
+        { choices: [{ delta }] },
+        { choices: [{ delta: { content: 'x' }, finish_reason: 'stop' }] },
+      ),
+      target(),
+    );
+    const message = await toMessage(toMessageEvents(parts, 'm'));
+    expect(message.content).toMatchObject([{ thinking: 'hm' }, { text: 'x' }]);
+    expect(JSON.stringify(toChatRequest({ messages: [message] }, target()))).not.toContain('hm');
+  });
+
   it('separates calls that come without an index', async () => {
     const parts = await collect(
       readChat(
@@ -244,6 +282,30 @@ describe('readResponses', () => {
     );
     expect(parts.map((part) => part.type)).toEqual(['text', 'tool', 'end']);
     expect(options.memory.get('p:m:c')).toEqual([reasoning]);
+  });
+
+  it('reads reasoning summaries as separate paragraphs', async () => {
+    const delta = (summary_index: number, text: string) => ({
+      type: 'response.reasoning_summary_text.delta',
+      item_id: 'r',
+      summary_index,
+      delta: text,
+    });
+    const parts = await collect(
+      readResponses(
+        stream<Record<string, unknown>>(delta(0, 'a'), delta(0, 'b'), delta(1, 'c'), {
+          type: 'response.completed',
+          response: {},
+        }),
+        target(),
+      ),
+    );
+    expect(parts.map((part) => (part.type === 'thinking' ? part.text : ''))).toEqual([
+      'a',
+      'b',
+      '\n\nc',
+      '',
+    ]);
   });
 
   it('reports failures', async () => {

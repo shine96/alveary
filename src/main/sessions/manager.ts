@@ -53,6 +53,10 @@ const RULE_NAME: Record<Exclude<Ruling['rule'], keyof typeof RULES>, string> = {
 
 /** 每次变化都会把整段对话发给界面，不能无限变长。 */
 const MAX_ITEMS = 1000;
+/** 一段思考最多留这么多字。 */
+const MAX_THINKING = 50_000;
+/** 思考内容一次只来几个字，攒一下再发给界面。 */
+const THINKING_DELAY_MS = 120;
 
 /** 同一个 Bot 可以在几个项目里，各有各的单独对话。 */
 const threadKey = ({ hiveId, threadId }: Pick<Session, 'hiveId' | 'threadId'>) =>
@@ -96,6 +100,9 @@ function modelProblem(bee: Bee, model: string): string | null {
 
 /** 项目、项目里的每个 Bot，以及不在项目里的 Bot 各有一个对话。所有工具调用都在这里按项目规则判断并记入审计。 */
 export class SessionManager {
+  /** 正在进行的思考是什么时候开始的。 */
+  readonly #thinkingSince = new Map<string, number>();
+  readonly #updating = new Set<Thread>();
   readonly #picked = new Set<string>();
   #threads = new Map<string, Thread>();
   #approvals = new Map<string, (allow: boolean) => void>();
@@ -362,11 +369,19 @@ export class SessionManager {
             case 'session':
               thread.resume.set(resumeKey, event.id);
               break;
+            case 'thinking':
+              this.#think(thread, bee.id, event.text);
+              break;
+            case 'thinking-end':
+              this.#endThinking(thread, bee.id);
+              break;
             case 'text':
+              this.#endThinking(thread, bee.id);
               last = event.text;
               this.#push(thread, { kind: 'agent', beeId: bee.id, text: event.text });
               break;
             case 'tool-start':
+              this.#endThinking(thread, bee.id);
               thread.items.push({
                 id: event.callId,
                 kind: 'tool',
@@ -489,6 +504,49 @@ export class SessionManager {
     this.#changed(thread);
   }
 
+  #think(thread: Thread, beeId: string, text: string): void {
+    // 紧接着的两段思考合成一段显示。团队里别的 Bot 可能在中间插话，所以按 Bot 找。
+    let item = thread.items.findLast((one) => one.kind === 'user' || one.beeId === beeId);
+    if (item?.kind !== 'thinking') {
+      // 有的模型只给空的思考内容，不显示。
+      if (!text.trim()) return;
+      item = {
+        id: randomUUID(),
+        kind: 'thinking',
+        beeId,
+        text: '',
+        state: 'running',
+        seconds: 0,
+      };
+      thread.items.push(item);
+    }
+    if (item.kind !== 'thinking') return;
+    if (item.state === 'done' && !text.trim()) {
+      item.text += text;
+      return;
+    }
+    if (!this.#thinkingSince.has(item.id)) this.#thinkingSince.set(item.id, Date.now());
+    item.state = 'running';
+    if (item.text.length < MAX_THINKING) item.text += item.text ? text : text.trimStart();
+    if (this.#updating.has(thread)) return;
+    this.#updating.add(thread);
+    setTimeout(() => {
+      this.#updating.delete(thread);
+      this.#changed(thread);
+    }, THINKING_DELAY_MS);
+  }
+
+  #endThinking(thread: Thread, beeId: string): void {
+    for (const item of thread.items) {
+      if (item.kind !== 'thinking' || item.beeId !== beeId || item.state === 'done') continue;
+      const since = this.#thinkingSince.get(item.id) ?? Date.now();
+      this.#thinkingSince.delete(item.id);
+      item.state = 'done';
+      item.seconds = Math.max(1, item.seconds + Math.round((Date.now() - since) / 1000));
+      this.#changed(thread);
+    }
+  }
+
   #finishTool(thread: Thread, callId: string, state: 'done' | 'failed' | 'denied'): void {
     // 每轮都是新的代理进程，编号可能和之前的重复，只看最近的一个。
     const item = thread.items.findLast((candidate) => candidate.id === callId);
@@ -498,6 +556,7 @@ export class SessionManager {
   }
 
   #endTurn(context: TurnContext, status: 'idle' | 'failed', activity: string): void {
+    this.#endThinking(context.thread, context.beeId);
     for (const item of context.thread.items) {
       if (item.kind === 'tool' && item.beeId === context.beeId && item.state === 'running') {
         item.state = 'failed';

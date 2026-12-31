@@ -1,7 +1,7 @@
 {
   "name": "alveary",
-  "version": "0.0.13",
-  "releaseVersion": "0.0.0013",
+  "version": "0.0.14",
+  "releaseVersion": "0.0.0014",
   "private": true,
   "author": "shine96",
   "homepage": "https://github.com/shine96/alveary",
@@ -43,6 +43,7 @@
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "marked": "^18.4.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2",

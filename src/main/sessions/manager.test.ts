@@ -406,6 +406,42 @@ describe('SessionManager', () => {
     expect(verdicts).toEqual(['allow', 'ask', 'ask', 'ask']);
   });
 
+  it('collects thinking into one item until something else happens', async () => {
+    const wait = Promise.withResolvers<void>();
+    const driver: AgentDriver = {
+      transport: 'claude-agent-sdk',
+      async *runTurn() {
+        yield { type: 'thinking', text: '\n\n' };
+        yield { type: 'thinking-end' };
+        yield { type: 'thinking', text: '\n\none' };
+        yield { type: 'thinking-end' };
+        yield { type: 'thinking', text: '\n\ntwo' };
+        await wait.promise;
+        yield { type: 'text', text: 'answer' };
+        yield { type: 'thinking', text: 'cut off' };
+        throw new Error('boom');
+      },
+    };
+    const pushed: Session[] = [];
+    const notify = { session: (one: Session) => void pushed.push(one), hives: () => {} };
+    const drivers = { 'claude-agent-sdk': driver };
+    const manager = new SessionManager(store, audit, drivers, gateway, conversations, notify);
+    await say(manager);
+    const thinking = { kind: 'thinking', text: 'one\n\ntwo' };
+    await vi.waitFor(() =>
+      expect(pushed.at(-1)?.items).toMatchObject([{}, { ...thinking, state: 'running' }]),
+    );
+    wait.resolve();
+    await finished(manager);
+    expect(session(manager).items).toMatchObject([
+      { kind: 'user' },
+      { ...thinking, state: 'done', seconds: expect.any(Number) },
+      { kind: 'agent' },
+      { kind: 'thinking', text: 'cut off', state: 'done' },
+      { kind: 'error' },
+    ]);
+  });
+
   it('uses the effort set on the bot, until it is set back to default', async () => {
     const turns: TurnOptions[] = [];
     const driver: AgentDriver = {

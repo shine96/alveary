@@ -53,6 +53,10 @@ export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewP
   const [clearing, setClearing] = useState(false);
   const session = sessions.find((candidate) => candidate.threadId === threadId);
 
+  const working = session?.running
+    ? (bee ? [bee] : hive.bees).filter((one) => one.status === 'running')
+    : [];
+
   if (hive.bees.length === 0) {
     return (
       <main className="page empty">
@@ -68,7 +72,13 @@ export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewP
   return (
     <main className="content chat">
       {session && session.items.length > 0 ? (
-        <SessionLog key={threadId} hive={hive} items={session.items} showNames={!bee} />
+        <SessionLog
+          key={threadId}
+          hive={hive}
+          items={session.items}
+          working={working}
+          showNames={!bee}
+        />
       ) : (
         <div className="chat-intro">
           <Intro hive={hive} bee={bee} />

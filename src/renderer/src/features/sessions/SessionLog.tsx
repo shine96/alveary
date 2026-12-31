@@ -1,8 +1,10 @@
-import type { Hive } from '@shared/hive';
+import type { Bee, Hive } from '@shared/hive';
 import type { SessionItem } from '@shared/session';
 import { useEffect, useRef } from 'react';
 import { BeeGlyph } from '../../components/BeeGlyph';
+import { Markdown } from '../../components/Markdown';
 import { nameOf } from '../../format';
+import { Thinking, ThinkingMark } from './Thinking';
 
 const ACT = { assign: '派给', claim: '认领', tell: '告诉' };
 const TOOL_STATE = { running: '执行中', done: '完成', failed: '没成功', denied: '未执行' };
@@ -45,7 +47,13 @@ function Item({ hive, item }: { hive: Hive; item: SessionItem }) {
         </div>
       );
     case 'agent':
-      return <p className="prose">{item.text}</p>;
+      return (
+        <article className="answer">
+          <Markdown text={item.text} />
+        </article>
+      );
+    case 'thinking':
+      return <Thinking item={item} />;
     case 'error':
       return (
         <p className="modal-error error prose" role="alert">
@@ -58,7 +66,9 @@ function Item({ hive, item }: { hive: Hive; item: SessionItem }) {
           <span className="mono clamp" title={item.summary}>
             {item.summary}
           </span>
-          <span className="muted small nowrap">{TOOL_STATE[item.state]}</span>
+          <span className={`muted small nowrap ${item.state === 'running' ? 'shimmer' : ''}`}>
+            {TOOL_STATE[item.state]}
+          </span>
         </p>
       );
     case 'approval':
@@ -100,20 +110,49 @@ function Item({ hive, item }: { hive: Hive; item: SessionItem }) {
 interface SessionLogProps {
   hive: Hive;
   items: SessionItem[];
+  /** 参与这个对话、正在执行的 Bot。 */
+  working: Bee[];
   /** 多个 Bot 一起工作时，标出每一段是谁说的。 */
   showNames: boolean;
 }
 
-export function SessionLog({ hive, items, showNames }: SessionLogProps) {
-  const end = useRef<HTMLDivElement>(null);
-  const count = items.length;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在新增内容时滚到底部。
+export function SessionLog({ hive, items, working, showNames }: SessionLogProps) {
+  const log = useRef<HTMLDivElement>(null);
+  /** 用户往上翻看时不跟着滚动。 */
+  const following = useRef(true);
+  const last = items.at(-1);
+  const lastId = last?.id;
+  const sent = last?.kind === 'user';
+
+  // 自己发出消息后总是回到底部。
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' });
-  }, [count]);
+    if (lastId && sent) following.current = true;
+  }, [lastId, sent]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 内容变化时滚到底部。
+  useEffect(() => {
+    if (log.current && following.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [items, working.length]);
+
+  // 正在显示思考过程或执行工具的，那一行已经在动了。
+  const quiet = working.filter(
+    (bee) =>
+      !items.some(
+        (item) =>
+          (item.kind === 'thinking' || item.kind === 'tool') &&
+          item.beeId === bee.id &&
+          item.state === 'running',
+      ),
+  );
 
   return (
-    <div className="session-log">
+    <div
+      ref={log}
+      className="session-log"
+      onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+        following.current = scrollHeight - scrollTop - clientHeight < 60;
+      }}
+    >
       {items.map((item, index) => {
         const speaker = item.kind === 'user' ? null : item.beeId;
         const previous = items[index - 1];
@@ -131,7 +170,21 @@ export function SessionLog({ hive, items, showNames }: SessionLogProps) {
           </div>
         );
       })}
-      <div ref={end} />
+      {quiet.length > 0 && (
+        <div className="log-item" role="status">
+          {quiet.map((bee) => (
+            <p key={bee.id} className="speaker">
+              {showNames && (
+                <>
+                  <BeeGlyph icon={bee.icon} />
+                  <strong>{bee.name}</strong>
+                </>
+              )}
+              <ThinkingMark />
+            </p>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -5,5 +5,5 @@ export default defineConfig({
   resolve: {
     alias: { '@shared': resolve(import.meta.dirname, 'src/shared'), 'original-fs': 'node:fs' },
   },
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.{ts,tsx}'] },
 });

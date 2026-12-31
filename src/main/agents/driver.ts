@@ -16,6 +16,9 @@ export type AgentEvent =
   /** 代理自己的会话 id，下一轮用它接着说。 */
   | { type: 'session'; id: string }
   | { type: 'text'; text: string }
+  /** 新增的一段思考内容，接在前一段后面。 */
+  | { type: 'thinking'; text: string }
+  | { type: 'thinking-end' }
   | { type: 'tool-start'; callId: string; summary: string }
   | { type: 'tool-end'; callId: string; ok: boolean };
 
