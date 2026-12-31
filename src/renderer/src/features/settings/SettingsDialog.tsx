@@ -5,7 +5,6 @@ import { useEffect, useRef } from 'react';
 import { SETTINGS_VIEWS, type SettingsViewId } from '../../routes';
 import type { Providers } from '../../useProviders';
 import { AgentsGroup } from '../agents/AgentsGroup';
-import { ComputerGroup } from '../computer/ComputerGroup';
 import { ModelsGroup } from '../models/ModelsGroup';
 import { AppearanceGroup } from './AppearanceGroup';
 import { UpdatesGroup } from './UpdatesGroup';
@@ -31,8 +30,6 @@ function Group(props: SettingsDialogProps) {
       return <ModelsGroup providers={props.providers} />;
     case 'agents':
       return <AgentsGroup />;
-    case 'computer':
-      return <ComputerGroup hives={props.hives} />;
     case 'updates':
       return (
         <UpdatesGroup

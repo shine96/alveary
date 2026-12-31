@@ -38,8 +38,6 @@ const api: AlvearyApi = {
   installUpdate: () => ipcRenderer.invoke(IPC.installUpdate),
   openReleases: () => ipcRenderer.invoke(IPC.openReleases),
   onUpdateChanged: (listener) => subscribe(IPC_EVENT.updateChanged, listener),
-  computerPermissions: () => ipcRenderer.invoke(IPC.computerPermissions),
-  openPrivacyPane: (pane) => ipcRenderer.invoke(IPC.openPrivacyPane, pane),
 };
 
 contextBridge.exposeInMainWorld('alveary', api);

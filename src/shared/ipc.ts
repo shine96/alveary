@@ -1,6 +1,5 @@
 import type { DetectedRuntime } from './agents';
 import type { AuditEntry } from './audit';
-import type { ComputerPermissions, PrivacyPane } from './computer';
 import type { Bot, Hive, HiveAction } from './hive';
 import type { ModelsResult, Provider, ProviderDraft, SaveProviderResult } from './providers';
 import type { PromptInput, Session, Skill } from './session';
@@ -33,8 +32,6 @@ export const IPC = {
   checkUpdate: 'update:check',
   installUpdate: 'update:install',
   openReleases: 'update:open-releases',
-  computerPermissions: 'computer:permissions',
-  openPrivacyPane: 'computer:open-privacy-pane',
 } as const;
 
 /** 主进程主动推给界面的消息。 */
@@ -102,6 +99,4 @@ export interface AlvearyApi {
   installUpdate(): Promise<void>;
   openReleases(): Promise<void>;
   onUpdateChanged(listener: (state: UpdateState) => void): () => void;
-  computerPermissions(): Promise<ComputerPermissions>;
-  openPrivacyPane(pane: PrivacyPane): Promise<void>;
 }

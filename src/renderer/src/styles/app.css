@@ -1265,7 +1265,7 @@ select.chip {
   align-self: flex-start;
 }
 
-/* 治理与本机 */
+/* 治理与设置 */
 .rules {
   margin-top: 10px;
   padding: 0 16px;

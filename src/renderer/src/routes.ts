@@ -13,7 +13,6 @@ export const SETTINGS_VIEWS = [
   { id: 'appearance', en: 'Appearance', zh: '外观' },
   { id: 'models', en: 'Models', zh: '模型' },
   { id: 'agents', en: 'Agents', zh: '代理' },
-  { id: 'computer', en: 'Computer', zh: '本机' },
   { id: 'updates', en: 'Updates', zh: '更新' },
 ] as const;
 

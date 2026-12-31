@@ -3,7 +3,6 @@ import { IPC } from '@shared/ipc';
 import type { ModelsResult } from '@shared/providers';
 import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, ipcMain, shell } from 'electron';
 import { detectRuntimes } from './agents/detect';
-import { getPermissions, openPrivacyPane } from './computer';
 import { type AuditLog, toCsv } from './hives/audit-log';
 import type { HiveStore } from './hives/store';
 import { fetchModels } from './providers/connection';
@@ -151,7 +150,4 @@ export function registerIpc({
     if (updater?.install(true)) app.quit();
   });
   handle(IPC.openReleases, () => shell.openExternal(__RELEASES_URL__));
-
-  handle(IPC.computerPermissions, () => getPermissions());
-  handle(IPC.openPrivacyPane, (pane) => openPrivacyPane(pane));
 }
