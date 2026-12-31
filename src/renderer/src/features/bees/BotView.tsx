@@ -1,7 +1,6 @@
 import type { BeeProfile, Bot, Hive } from '@shared/hive';
 import type { Provider } from '@shared/providers';
 import { type FormEvent, useState } from 'react';
-import { BeeGlyph } from '../../components/BeeGlyph';
 import { Modal } from '../../components/Modal';
 import { SettingsGroup } from '../../components/SettingsGroup';
 import type { Dispatch } from '../../useHives';
@@ -41,12 +40,15 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
   }
 
   return (
-    <div className="pane">
-      <header className="pane-header pane-header-single">
-        <div className="hive-title">
-          <BeeGlyph icon={bot.icon} />
-          <h1 className="ellipsis">{bot.name}</h1>
-          <span className="actions push">
+    <>
+      <main className="page">
+        <form className="bot-form" onSubmit={save}>
+          <BotFields
+            profile={profile}
+            providers={providers}
+            onChange={(patch) => setChanges({ ...changes, ...patch })}
+          />
+          <div className="modal-actions">
             <button
               type="button"
               className="button"
@@ -57,26 +59,16 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
             <button type="button" className="button" onClick={() => setRemoving(true)}>
               删除 Bot
             </button>
-          </span>
-        </div>
-      </header>
-      <main className="page">
-        <form className="bot-form" onSubmit={save}>
-          <BotFields
-            profile={profile}
-            providers={providers}
-            onChange={(patch) => setChanges({ ...changes, ...patch })}
-            rows={9}
-          />
-          <div className="modal-actions">
-            {dirty && (
-              <button type="button" className="button" onClick={() => setChanges({})}>
-                放弃修改
+            <span className="actions push">
+              {dirty && (
+                <button type="button" className="button" onClick={() => setChanges({})}>
+                  放弃修改
+                </button>
+              )}
+              <button type="submit" className="button button-primary" disabled={!dirty}>
+                保存
               </button>
-            )}
-            <button type="submit" className="button button-primary" disabled={!dirty}>
-              保存
-            </button>
+            </span>
           </div>
         </form>
         <SettingsGroup id="bot-projects" title="项目">
@@ -96,7 +88,7 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
                 <span className="actions">
                   {member && (
                     <button type="button" className="button" onClick={() => onChat(hive.id)}>
-                      单独对话
+                      在项目里对话
                     </button>
                   )}
                   <button type="button" className="button" onClick={() => setMember(hive, !member)}>
@@ -118,10 +110,10 @@ export function BotView({ bot, hives, providers, dispatch, onChat }: BotViewProp
         >
           <p>
             它会从所有项目里移出，正在做的工作会停下，SOUL.md
-            会一起删除，不能恢复。发过的消息和投过的票会保留，只给它用的记忆会停用。
+            会一起删除，不能恢复。它的工作文件夹里有文件时会保留。发过的消息和投过的票会保留，只给它用的记忆会停用。
           </p>
         </Modal>
       )}
-    </div>
+    </>
   );
 }

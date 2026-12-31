@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -91,6 +92,7 @@ describe('SessionManager', () => {
       audit,
       new SoulStore(join(folder, 'bots')),
       () => true,
+      join(folder, 'workspaces'),
     );
     executed = [];
     const created = await store.dispatch({ type: 'hive.create', name: 'H', folder });
@@ -208,6 +210,46 @@ describe('SessionManager', () => {
     }
     const tools = session(manager).items.filter((item) => item.kind === 'tool');
     expect(tools.map((item) => item.state)).toEqual(['done', 'done']);
+  });
+
+  it('talks to a bot without any project, in its own folder and under the default rules', async () => {
+    await store.dispatch({ type: 'hive.remove', hiveId });
+    const turns: TurnOptions[] = [];
+    const driver: AgentDriver = {
+      transport: 'claude-agent-sdk',
+      async *runTurn(options) {
+        turns.push(options);
+        const request = run('make');
+        yield { type: 'text', text: `${await options.check(request)}` };
+        await options.ask(request);
+      },
+    };
+    const quiet = { session: () => {}, hives: () => {} };
+    const manager = new SessionManager(
+      store,
+      audit,
+      { 'claude-agent-sdk': driver },
+      gateway,
+      quiet,
+    );
+    const solo = () => manager.list(beeId)[0];
+    const input = { hiveId: beeId, threadId: beeId, text: 'hi', images: [] };
+    expect(await manager.send(input)).toBeNull();
+    const status = () => store.snapshot.solos[0]?.bees[0]?.status;
+    await vi.waitFor(() => expect(status()).toBe('waiting'));
+    expect(await manager.send(input)).toContain('还在执行');
+    const approval = solo()?.items.find((item) => item.kind === 'approval');
+    manager.answer(approval?.id ?? '', true);
+    await vi.waitFor(() => expect(solo()?.running).toBe(false));
+    expect(status()).toBe('idle');
+    expect(solo()?.items).toMatchObject([{ text: 'hi' }, { text: 'ask' }, { state: 'allowed' }]);
+    expect(turns[0]?.cwd).toBe(join(folder, 'workspaces', beeId));
+    expect(existsSync(turns[0]?.cwd ?? '')).toBe(true);
+    expect(turns[0]?.instructions).toContain('直接和你对话');
+    await store.dispatch({ type: 'bot.remove', botId: beeId });
+    manager.reconcile();
+    expect(manager.list(beeId)).toEqual([]);
+    expect(existsSync(turns[0]?.cwd ?? '')).toBe(false);
   });
 
   it('refuses agents that are not wired up yet', async () => {

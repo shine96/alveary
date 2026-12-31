@@ -28,6 +28,7 @@ describe('HiveStore', () => {
       audit,
       new SoulStore(join(directory, 'bots')),
       (folder) => folder === '/picked',
+      join(directory, 'workspaces'),
     );
     await opened.load();
     return opened;
@@ -82,6 +83,19 @@ describe('HiveStore', () => {
       await run({ type: 'bot.remove', botId: beeId });
       expect(await readdir(join(directory, 'bots'))).toEqual([]);
       expect(store.snapshot).toMatchObject({ bots: [], hives: [{ bees: [] }] });
+    });
+
+    it('has its own folder, which is kept only when the bot left files in it', async () => {
+      const workspaces = join(directory, 'workspaces');
+      const [kept, empty] = [await createBot(), await createBot({ name: 'Empty' })];
+      expect(await store.openFolder(kept)).toBe(join(workspaces, kept));
+      await store.openFolder(empty);
+      await writeFile(join(workspaces, kept, 'report.md'), 'x');
+      expect(await readFile(file, 'utf8')).not.toContain('workspaces');
+      await run({ type: 'bot.remove', botId: kept });
+      await run({ type: 'bot.remove', botId: empty });
+      expect(await readdir(workspaces)).toEqual([kept]);
+      expect(await store.openFolder(kept)).toBeUndefined();
     });
 
     it('stays when the project is removed', async () => {

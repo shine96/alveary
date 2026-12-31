@@ -9,21 +9,26 @@ import { SessionLog } from './SessionLog';
 interface ChatViewProps {
   hive: Hive;
   /** 省略时是和整个团队对话。 */
-  bee?: Bee;
+  bee?: Bee | undefined;
   sessions: Session[];
   providers: Provider[];
-  onAddBee(): void;
+  /** 项目里没有 Bot 时用。 */
+  onAddBee?(): void;
 }
 
 function Intro({ hive, bee }: { hive: Hive; bee: Bee | undefined }) {
   if (bee) {
+    // 不在项目里，直接和 Bot 对话。
+    const solo = hive.id === bee.id;
     const runtime = RUNTIMES.find((candidate) => candidate.id === bee.runtimeId);
     return (
       <>
-        <h2>交代给 {bee.name} 一件事</h2>
+        <h2>{solo ? `和 ${bee.name} 聊聊` : `交代给 ${bee.name} 一件事`}</h2>
         <p className="muted">
           {canRun(runtime)
-            ? '它会在项目文件夹里执行，其他 Bot 不参与。'
+            ? solo
+              ? '可以提问，也可以交代工作。它做的文件放在自己的工作文件夹里。'
+              : '它会在项目文件夹里执行，其他 Bot 不参与。'
             : `${runtime?.name} 还没有接入，请先编辑 Bot，换成别的代理。`}
         </p>
       </>
@@ -71,7 +76,9 @@ export function ChatView({ hive, bee, sessions, providers, onAddBee }: ChatViewP
         hiveId={hive.id}
         threadId={threadId}
         placeholder={
-          bee ? `交代给 ${bee.name}，输入 / 使用 skill` : '交代给团队，输入 / 使用 skill'
+          bee
+            ? `${hive.id === bee.id ? '发消息' : '交代'}给 ${bee.name}，输入 / 使用 skill`
+            : '交代给团队，输入 / 使用 skill'
         }
         defaultModel={bee ? describeModel(bee.model, providers) || '默认模型' : '各 Bot 自己的模型'}
         running={session?.running ?? false}

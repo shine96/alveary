@@ -19,8 +19,15 @@ export const SETTINGS_VIEWS = [
 
 export type ProjectViewId = (typeof PROJECT_VIEWS)[number]['id'];
 export type SettingsViewId = (typeof SETTINGS_VIEWS)[number]['id'];
-/** `bot` 是一个 Bot 的详情，`bee` 是在项目里和它单独对话。 */
-export type ViewId = ProjectViewId | SettingsViewId | 'bee' | 'bot';
+/** 一个 Bot 顶部的标签。 */
+export const BOT_VIEWS = [
+  { id: 'bot', en: 'Chat', zh: '对话' },
+  { id: 'bot-detail', en: 'Profile', zh: '详情' },
+] as const;
+
+export type BotViewId = (typeof BOT_VIEWS)[number]['id'];
+/** `bot` 是直接和 Bot 对话，`bee` 是在项目里和它单独对话。 */
+export type ViewId = ProjectViewId | SettingsViewId | BotViewId | 'bee';
 
 export function isSettingsView(view: ViewId): view is SettingsViewId {
   return SETTINGS_VIEWS.some((candidate) => candidate.id === view);

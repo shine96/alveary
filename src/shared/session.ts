@@ -22,6 +22,7 @@ export interface Skill {
 }
 
 export interface PromptInput {
+  /** 项目的 id。不在项目里、直接和 Bot 对话时是 Bot 的 id。 */
   hiveId: string;
   /** 项目的 id 表示交给整个团队，Bot 的 id 表示单独和它说。 */
   threadId: string;

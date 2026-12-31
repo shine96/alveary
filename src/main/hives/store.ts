@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, rename, rmdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   type Bee,
   type Bot,
@@ -9,16 +10,21 @@ import {
   type WaggleMessage,
 } from '@shared/hive';
 import type { DispatchResult, HivesSnapshot } from '@shared/ipc';
+import { defaultRules } from '@shared/rules';
 import { summarizeSoul } from '@shared/soul';
 import { writeJson } from '../json-file';
 import type { AuditLog } from './audit-log';
 import { type HiveData, HiveError, reduce, updateMember } from './reducer';
 import type { SoulStore } from './soul-store';
 
+type BeeActivity = Pick<Bee, 'status' | 'activity'>;
+
 export class HiveStore {
   #hives: Hive[] = [];
   #bots: Bot[] = [];
   #corruptBackup: string | undefined;
+  /** Bot 在自己的对话里的状态，不保存。 */
+  readonly #soloStatus = new Map<string, BeeActivity>();
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -27,14 +33,49 @@ export class HiveStore {
     private readonly souls: SoulStore,
     /** 只接受用户在系统对话框里选过的文件夹。 */
     private readonly isPickedFolder: (folder: string) => boolean,
+    /** 每个 Bot 在里面有一个自己的工作文件夹。不能和 SOUL.md 放在一起，否则 Bot 能改写自己的角色。 */
+    private readonly workspaces: string,
   ) {}
 
   get snapshot(): HivesSnapshot {
     return {
       hives: this.#hives,
       bots: this.#bots,
+      solos: this.#bots.map((bot) => this.#solo(bot)),
       ...(this.#corruptBackup ? { corruptBackup: this.#corruptBackup } : {}),
     };
+  }
+
+  /** 不加入项目也能和 Bot 对话：当作只有它自己、用默认规则的项目，会话和权限不用另写一套。 */
+  #solo(bot: Bot): Hive {
+    const state = this.#soloStatus.get(bot.id) ?? { status: 'idle', activity: '' };
+    return {
+      id: bot.id,
+      name: bot.name,
+      goal: '',
+      folder: join(this.workspaces, bot.id),
+      paused: false,
+      mode: 'orchestrate',
+      at: '1970-01-01T00:00:00.000Z',
+      bees: [{ ...bot, ...state }],
+      waggle: [],
+      memories: [],
+      decisions: [],
+      rules: defaultRules(),
+    };
+  }
+
+  /** 按 id 找项目，或某个 Bot 自己的对话空间。 */
+  find(id: unknown): Hive | undefined {
+    const bot = this.#bots.find((candidate) => candidate.id === id);
+    return bot ? this.#solo(bot) : this.#hives.find((candidate) => candidate.id === id);
+  }
+
+  /** 找到文件夹。Bot 自己的工作文件夹用到时才创建。 */
+  async openFolder(id: unknown): Promise<string | undefined> {
+    const folder = this.find(id)?.folder;
+    if (folder && this.#bots.some((bot) => bot.id === id)) await mkdir(folder, { recursive: true });
+    return folder;
   }
 
   async load(): Promise<void> {
@@ -99,7 +140,8 @@ export class HiveStore {
   }
 
   /** 会话运行时更新 Bot 的状态。只改内存，下次保存时一并写入。 */
-  setBeeStatus(hiveId: string, beeId: string, change: Pick<Bee, 'status' | 'activity'>): void {
+  setBeeStatus(hiveId: string, beeId: string, change: BeeActivity): void {
+    if (hiveId === beeId) this.#soloStatus.set(beeId, change);
     this.#hives = this.#hives.map((hive) =>
       hive.id === hiveId
         ? {
@@ -169,9 +211,12 @@ export class HiveStore {
       const removed = await this.#saveSouls(previous.bots, next.bots);
       await this.#write();
       for (const beeId of removed) {
+        this.#soloStatus.delete(beeId);
         await this.souls.remove(beeId).catch((error) => console.error(error));
+        // 只删空的，里面有文件就留给用户。
+        await rmdir(join(this.workspaces, beeId)).catch(() => undefined);
       }
-      return { ok: true, hives: this.#hives, bots: this.#bots, id: next.id };
+      return { ok: true, id: next.id, ...this.snapshot };
     } catch (error) {
       if (error instanceof HiveError) return { ok: false, message: error.message };
       this.#use(previous);

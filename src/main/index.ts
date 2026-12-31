@@ -40,6 +40,7 @@ if (!app.requestSingleInstanceLock()) {
       audit,
       new SoulStore(join(data, 'bots')),
       (folder) => pickedFolders.has(folder),
+      join(data, 'workspaces'),
     );
     const providers = new ProviderStore(join(data, 'providers.json'), {
       isAvailable: () =>

@@ -612,14 +612,6 @@ progress::-webkit-progress-value {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-.template-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 14px;
-}
-
 /* Bot 详情 */
 .bot-form {
   display: flex;

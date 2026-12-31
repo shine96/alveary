@@ -2,7 +2,6 @@ import { canRun, RUNTIMES } from '@shared/agents';
 import type { BeeProfile } from '@shared/hive';
 import { type Provider, parseModelRef } from '@shared/providers';
 import { SOUL_MAX } from '@shared/soul';
-import type { ReactNode } from 'react';
 import { BEE_ICONS, BeeGlyph } from '../../components/BeeGlyph';
 import { Field } from '../../components/Field';
 import { ModelSelect } from '../../components/ModelSelect';
@@ -11,25 +10,24 @@ interface BotFieldsProps {
   profile: BeeProfile;
   providers: Provider[];
   onChange(patch: Partial<BeeProfile>): void;
-  /** 描述框的高度。 */
-  rows: number;
-  /** 放在描述下面。 */
-  children?: ReactNode;
 }
 
-/** 新建 Bot 和 Bot 详情共用的表单。 */
-export function BotFields({ profile, providers, onChange, rows, children }: BotFieldsProps) {
-  const runtime = RUNTIMES.find((candidate) => candidate.id === profile.runtimeId);
-  const acp = runtime?.transport === 'acp';
+interface BotBasicsProps {
+  profile: Pick<BeeProfile, 'icon' | 'name' | 'instructions'>;
+  onChange(patch: Partial<BeeProfile>): void;
+  /** 简介框的高度。 */
+  rows: number;
+  /** 写在简介下面。 */
+  hint?: string;
+}
 
-  /** 换代理时，新代理用不了的模型改回默认。 */
-  function changeRuntime(runtimeId: string) {
-    const next = RUNTIMES.find((candidate) => candidate.id === runtimeId);
-    const usable =
-      next?.transport !== 'acp' || (!next.ownModelsOnly && !!parseModelRef(profile.model));
-    onChange({ runtimeId, ...(usable ? {} : { model: '' }) });
-  }
-
+/** 头像、名字和简介。新建时只填这三项。 */
+export function BotBasics({
+  profile,
+  onChange,
+  rows,
+  hint = '就是这个 Bot 的 SOUL.md，每次执行都会带上。支持 Markdown。',
+}: BotBasicsProps) {
   return (
     <>
       <fieldset className="field avatar-field">
@@ -57,7 +55,7 @@ export function BotFields({ profile, providers, onChange, rows, children }: BotF
           onChange={(event) => onChange({ name: event.target.value })}
         />
       </Field>
-      <Field label="描述" hint="就是这个 Bot 的 SOUL.md，每次执行都会带上。支持 Markdown。">
+      <Field label="简介" hint={hint}>
         <textarea
           required
           rows={rows}
@@ -67,7 +65,26 @@ export function BotFields({ profile, providers, onChange, rows, children }: BotF
           onChange={(event) => onChange({ instructions: event.target.value })}
         />
       </Field>
-      {children}
+    </>
+  );
+}
+
+/** Bot 详情里的完整表单。 */
+export function BotFields({ profile, providers, onChange }: BotFieldsProps) {
+  const runtime = RUNTIMES.find((candidate) => candidate.id === profile.runtimeId);
+  const acp = runtime?.transport === 'acp';
+
+  /** 换代理时，新代理用不了的模型改回默认。 */
+  function changeRuntime(runtimeId: string) {
+    const next = RUNTIMES.find((candidate) => candidate.id === runtimeId);
+    const usable =
+      next?.transport !== 'acp' || (!next.ownModelsOnly && !!parseModelRef(profile.model));
+    onChange({ runtimeId, ...(usable ? {} : { model: '' }) });
+  }
+
+  return (
+    <>
+      <BotBasics profile={profile} onChange={onChange} rows={9} />
       <div className="field-row">
         <Field
           label="模型"

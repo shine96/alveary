@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { canRun, RUNTIMES, type RuntimeTransport } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
+import type { HivesSnapshot } from '@shared/ipc';
 import { parseModelRef } from '@shared/providers';
 import { RULES } from '@shared/rules';
 import type { PromptInput, Session, SessionItem } from '@shared/session';
@@ -62,7 +63,10 @@ function instructionsFor(hive: Hive, bee: Bee, brief: string): string {
     (memory) => memory.enabled && (memory.scope === 'hive' || memory.scope === bee.id),
   );
   return [
-    `你是“${bee.name}”，“${hive.name}”项目里的一个 Bot。`,
+    // 直接和 Bot 对话时没有项目，见 `HiveStore`。
+    hive.id === bee.id
+      ? `你是“${bee.name}”，用户的 Bot。用户正在直接和你对话，当前文件夹是你自己的工作文件夹。`
+      : `你是“${bee.name}”，“${hive.name}”项目里的一个 Bot。`,
     hive.goal && `项目目标：${hive.goal}`,
     bee.instructions && `你的角色定义（SOUL.md）：\n${bee.instructions}`,
     memories.length > 0 &&
@@ -84,7 +88,7 @@ function modelProblem(bee: Bee, model: string): string | null {
   return `${bee.name} 用的 ${runtime.name} 不能用 Claude Code 账号的模型，请换一个模型`;
 }
 
-/** 项目和每个 Bot 各有一个对话。所有工具调用都在这里按项目规则判断并记入审计。 */
+/** 项目、项目里的每个 Bot，以及不在项目里的 Bot 各有一个对话。所有工具调用都在这里按项目规则判断并记入审计。 */
 export class SessionManager {
   #threads = new Map<string, Thread>();
   #approvals = new Map<string, (allow: boolean) => void>();
@@ -96,7 +100,7 @@ export class SessionManager {
     private readonly gateway: Pick<ModelGateway, 'open'>,
     private readonly notify: {
       session(session: Session): void;
-      hives(hives: Hive[]): void;
+      hives(snapshot: HivesSnapshot): void;
     },
   ) {}
 
@@ -121,6 +125,7 @@ export class SessionManager {
       skill = loaded.name;
     }
     await this.hives.syncSouls();
+    await this.hives.openFolder(input.hiveId);
     // 从这里到开始执行之间不能有 await，否则两次发送可能同时通过检查。
     const hive = this.#hive(input.hiveId);
     if (!hive) return '找不到这个项目';
@@ -191,7 +196,7 @@ export class SessionManager {
   }
 
   #hive(hiveId: string): Hive | undefined {
-    return this.hives.snapshot.hives.find((candidate) => candidate.id === hiveId);
+    return this.hives.find(hiveId);
   }
 
   #bee(hiveId: string, beeId: string): Bee | undefined {
@@ -238,7 +243,7 @@ export class SessionManager {
               kind: event.act === 'assign' ? 'handoff' : 'note',
               text: event.act === 'claim' ? `认领：${event.text}` : event.text,
             })
-            .then(() => this.notify.hives(this.hives.snapshot.hives));
+            .then(() => this.notify.hives(this.hives.snapshot));
         };
         const work = { hive, prompt, turn, record, signal };
         await (hive.mode === 'hive' ? swarm(work) : orchestrate(work));
@@ -442,7 +447,7 @@ export class SessionManager {
   #setStatus({ thread, beeId }: TurnContext, status: Bee['status'], activity: string): void {
     this.hives.setBeeStatus(thread.hiveId, beeId, { status, activity });
     this.#changed(thread);
-    this.notify.hives(this.hives.snapshot.hives);
+    this.notify.hives(this.hives.snapshot);
   }
 
   #changed(thread: Thread): void {

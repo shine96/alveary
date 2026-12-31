@@ -45,13 +45,15 @@ export const IPC_EVENT = {
 export interface HivesSnapshot {
   hives: Hive[];
   bots: Bot[];
+  /** 每个 Bot 自己的对话空间，不属于任何项目，不出现在项目列表里。 */
+  solos: Hive[];
   /** 数据文件损坏时，原文件改名保存到了这里。 */
   corruptBackup?: string;
 }
 
 /** 失败原因是给用户看的中文，不是异常堆栈。 */
 export type DispatchResult =
-  { ok: true; hives: Hive[]; bots: Bot[]; id: string } | { ok: false; message: string };
+  ({ ok: true; id: string } & HivesSnapshot) | { ok: false; message: string };
 
 /** preload 暴露给界面的全部能力，也就是 `window.alveary`。 */
 export interface AlvearyApi {
@@ -69,6 +71,7 @@ export interface AlvearyApi {
   dispatch(action: HiveAction): Promise<DispatchResult>;
   /** 用户取消时返回 `null`。 */
   pickFolder(): Promise<string | null>;
+  /** 项目的文件夹，或 Bot 自己的工作文件夹。 */
   revealFolder(hiveId: string): Promise<void>;
   /** 在访达或资源管理器里显示这个 Bot 的 SOUL.md。 */
   revealSoul(beeId: string): Promise<void>;
@@ -84,7 +87,7 @@ export interface AlvearyApi {
   answerApproval(approvalId: string, allow: boolean): Promise<void>;
   stopSession(threadId: string): Promise<void>;
   /** 返回取消订阅的函数。 */
-  onHivesChanged(listener: (hives: Hive[]) => void): () => void;
+  onHivesChanged(listener: (snapshot: HivesSnapshot) => void): () => void;
   onSessionChanged(listener: (session: Session) => void): () => void;
   getUpdate(): Promise<UpdateState>;
   /** 有新版本时会接着下载，进度通过 `onUpdateChanged` 推送。 */

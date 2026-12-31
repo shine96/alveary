@@ -11,6 +11,8 @@ interface SidebarProps {
   hives: Hive[];
   hive: Hive | undefined;
   bots: Bot[];
+  /** 每个 Bot 自己的对话空间。 */
+  solos: Hive[];
   update: UpdateState;
   onNavigate: Navigate;
   onOpenHive(hiveId: string): void;
@@ -48,12 +50,14 @@ export function Sidebar({
   hives,
   hive,
   bots,
+  solos,
   update,
   onNavigate,
   onOpenHive,
   onCreateHive,
   onCreateBot,
 }: SidebarProps) {
+  const onBot = view === 'bot' || view === 'bot-detail';
   return (
     <aside className="sidebar">
       <nav className="sidebar-block" aria-label="项目">
@@ -72,7 +76,7 @@ export function Sidebar({
               key={candidate.id}
               type="button"
               className={open ? 'nav-item nav-open' : 'nav-item'}
-              aria-current={open && view !== 'bot' ? 'page' : undefined}
+              aria-current={open && !onBot ? 'page' : undefined}
               onClick={() => onOpenHive(candidate.id)}
             >
               <span className={state.className} role="img" aria-label={state.label} />
@@ -91,14 +95,19 @@ export function Sidebar({
         </div>
         {bots.length === 0 && <p className="muted small nav-empty">还没有 Bot。</p>}
         {bots.map((bot) => {
-          const busy = busyMember(hives, bot.id);
+          const busy = busyMember([...hives, ...solos], bot.id);
           return (
             <button
               key={bot.id}
               type="button"
               className="nav-item nav-bee"
-              aria-current={view === 'bot' && itemId === bot.id ? 'page' : undefined}
-              title={busy && `${busy.hive.name}：${busy.bee.activity}`}
+              aria-current={onBot && itemId === bot.id ? 'page' : undefined}
+              title={
+                busy &&
+                (busy.hive.id === bot.id
+                  ? busy.bee.activity
+                  : `${busy.hive.name}：${busy.bee.activity}`)
+              }
               onClick={() => onNavigate('bot', bot.id)}
             >
               <BeeGlyph icon={bot.icon} />

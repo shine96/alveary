@@ -17,7 +17,8 @@ Alveary 是一个桌面端多智能体工作台。你把一项工作交给一群
 
 已经可用：
 
-- 新建项目和 Bot。Bot 独立于项目，有自己的描述（`SOUL.md`）和模型，可以加入几个项目
+- 新建 Bot 只需要选头像、填名字和简介，建好就能直接聊天，不需要先建项目
+- Bot 独立于项目，有自己的简介（`SOUL.md`）、模型和工作文件夹，可以加入几个项目
 - Waggle 留言，Comb 记忆库，Quorum 决策与批准
 - Propolis 权限规则，以及可以导出 CSV 的审计记录
 - 把一件事交给整个团队：编排模式由负责人拆分派活，蜂巢模式由 Bot 自己认领、互相通信
@@ -66,7 +67,7 @@ npm run dev
 - **自定义供应商**：在同一页填写接口地址，支持 Claude 和 OpenAI 兼容格式，例如 [magpie](https://github.com/yetone/magpie)、Ollama 或公司内部的网关。
 - **Claude Code 账号**：这台电脑上已经登录 Claude Code 的话，不用设置。
 
-所有数据都保存在本机的应用数据目录里：项目和 Bot 在 `hives.json`，每个 Bot 的角色定义在 `bots/` 下各自的 `SOUL.md`，审计记录在 `audit.jsonl`，加密后的密钥在 `providers.json`。
+所有数据都保存在本机的应用数据目录里：项目和 Bot 在 `hives.json`，每个 Bot 的简介在 `bots/` 下各自的 `SOUL.md`，Bot 自己的工作文件夹在 `workspaces/`，审计记录在 `audit.jsonl`，加密后的密钥在 `providers.json`。
 
 ## 项目里有什么
 

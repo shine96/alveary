@@ -52,7 +52,7 @@ export function registerIpc({
   sessions,
   updater,
 }: Services): void {
-  const findHive = (id: unknown) => hives.snapshot.hives.find((hive) => hive.id === id);
+  const findHive = (id: unknown) => hives.find(id);
 
   handle(IPC.detectAgents, () => detectRuntimes());
   handle(IPC.listProviders, () => providers.list);
@@ -92,8 +92,8 @@ export function registerIpc({
     pickedFolders.add(folder);
     return folder;
   });
-  handle(IPC.revealFolder, (hiveId) => {
-    const folder = findHive(hiveId)?.folder;
+  handle(IPC.revealFolder, async (hiveId) => {
+    const folder = await hives.openFolder(hiveId);
     if (folder) shell.showItemInFolder(folder);
   });
 
