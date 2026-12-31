@@ -145,10 +145,13 @@ export class AgentInstaller {
         this.#children.delete(id);
         reject(error);
       });
-      child.once('close', (code) => {
+      const finish = (code: number | null) => {
         this.#children.delete(id);
         resolve(code === 0 ? '' : failure(lines));
-      });
+      };
+      child.once('close', finish);
+      // 安装程序可能留下后台任务，输出一直不关闭，不用等它们。
+      child.once('exit', (code) => setTimeout(() => finish(code), 1000));
     });
   }
 

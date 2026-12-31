@@ -10,11 +10,19 @@ export function killTree(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'
     }).on('error', () => child.kill());
     return;
   }
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    // 已经结束了。
+  const group = -child.pid;
+  const send = (sent: NodeJS.Signals) => {
+    try {
+      process.kill(group, sent);
+    } catch {
+      // 已经结束了。
+    }
+  };
+  // 发信号的瞬间刚启动的子进程会漏掉它，所以主进程退出后再清一次。
+  if (child.exitCode === null && child.signalCode === null) {
+    child.once('exit', () => send('SIGKILL'));
   }
+  send(signal);
 }
 
 /** 先请它自己退出，来不及再强制结束。返回时已经退出。 */

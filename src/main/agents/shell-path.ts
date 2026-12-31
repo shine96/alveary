@@ -1,6 +1,7 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { delimiter } from 'node:path';
+import { killTree } from './process';
 
 const TIMEOUT_MS = 5_000;
 
@@ -27,10 +28,30 @@ export function refreshShellPath(): Promise<void> {
 
 function output(file: string, args: string[]): Promise<string> {
   return new Promise((done) => {
-    const options = { timeout: TIMEOUT_MS, windowsHide: true, cwd: homedir() };
+    const child = spawn(file, args, {
+      cwd: homedir(),
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+      // 交互式 shell 会抢占启动应用的那个终端，所以放到单独的会话里。
+      detached: process.platform !== 'win32',
+    });
+    let text = '';
+    const finish = () => {
+      clearTimeout(timer);
+      done(text);
+    };
+    // 启动脚本可能卡住。交互式 shell 不理会 SIGTERM，只能强制结束。
+    const timer = setTimeout(() => {
+      killTree(child, 'SIGKILL');
+      finish();
+    }, TIMEOUT_MS);
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      text += chunk;
+    });
+    child.once('error', finish);
     // 有的启动脚本会返回错误码，但内容已经输出了。
-    execFile(file, args, options, (_, stdout) => done(stdout)).stdin?.end();
-  }).then(String, () => '');
+    child.once('close', finish);
+  });
 }
 
 async function readShell(): Promise<string[]> {

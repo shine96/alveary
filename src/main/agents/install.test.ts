@@ -80,6 +80,14 @@ describe.skipIf(process.platform === 'win32')('AgentInstaller', () => {
     expect(installer.list).toEqual([]);
   });
 
+  it('does not wait for what the installer leaves running', async () => {
+    await npm(`${putKimi(bin)}; sleep 4 &`);
+    const started = Date.now();
+    await installer.install('kimi');
+    expect(Date.now() - started).toBeLessThan(3500);
+    expect(installer.list).toEqual([]);
+  });
+
   it('only runs known commands, without a terminal', async () => {
     await installer.install('kimi; rm -rf /');
     await installer.install('codex');
