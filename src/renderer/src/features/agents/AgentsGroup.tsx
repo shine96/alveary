@@ -76,6 +76,8 @@ function RuntimeRow({ runtime, installing, onInstall }: RowProps) {
     (window.alveary.platform === 'win32' && runtime.installWindows) || runtime.install;
   const canInstall = canRun(runtime) && !runtime.installed && !!command;
   const running = !!installing?.running;
+  // Claude Code 随应用附带，不用检测。
+  const connected = canRun(runtime) && (runtime.installed || !command);
   return (
     <div className="rule">
       <span className="runtime shrink">
@@ -100,9 +102,8 @@ function RuntimeRow({ runtime, installing, onInstall }: RowProps) {
         </span>
       </span>
       <span className="rule-actions">
-        <span className={runtime.ready ? 'tag tag-ok' : 'tag tag-quiet'}>
-          {runtime.ready ? '可以使用' : runtime.preview ? '试用' : '还没接入'}
-        </span>
+        {connected && <span className="tag tag-ok">已接入</span>}
+        {!canRun(runtime) && <span className="tag tag-quiet">还没接入</span>}
         {canInstall &&
           (running ? (
             <button
