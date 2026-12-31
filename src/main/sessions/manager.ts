@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
+import { type Access, accessOf } from '@shared/access';
 import { canRun, RUNTIMES, type RuntimeTransport } from '@shared/agents';
 import type { Bee, Hive } from '@shared/hive';
 import type { HivesSnapshot } from '@shared/ipc';
@@ -49,6 +50,7 @@ const RULE_NAME: Record<Exclude<Ruling['rule'], keyof typeof RULES>, string> = {
   'outside-project': '项目文件夹之外的文件',
   'unknown-tool': '没有对应规则的工具',
   internal: '内部操作',
+  'read-only': '这段对话是只读的',
 };
 
 /** 每次变化都会把整段对话发给界面，不能无限变长。 */
@@ -62,13 +64,16 @@ const STREAM_DELAY_MS = 120;
 const threadKey = ({ hiveId, threadId }: Pick<Session, 'hiveId' | 'threadId'>) =>
   `${hiveId}/${threadId}`;
 
+const allowedBy = (hive: Hive, thread: Session) =>
+  accessOf(hive, thread.threadId) === 'full' ? '完全访问，没有询问' : '规则允许';
+
 function ruleName(rule: Ruling['rule']): string {
   return rule in RULES
     ? RULES[rule as keyof typeof RULES].label
     : RULE_NAME[rule as keyof typeof RULE_NAME];
 }
 
-function instructionsFor(hive: Hive, bee: Bee, brief: string): string {
+function instructionsFor(hive: Hive, bee: Bee, access: Access, brief: string): string {
   const memories = hive.memories.filter(
     (memory) => memory.enabled && (memory.scope === 'hive' || memory.scope === bee.id),
   );
@@ -81,6 +86,8 @@ function instructionsFor(hive: Hive, bee: Bee, brief: string): string {
     bee.instructions && `你的角色定义（SOUL.md）：\n${bee.instructions}`,
     memories.length > 0 &&
       `团队记忆：\n${memories.map((memory) => `- ${memory.title}${memory.body ? `：${memory.body}` : ''}`).join('\n')}`,
+    access === 'read' &&
+      '用户把这段对话设为只读：你只能查看文件，不能修改文件或运行命令。需要改动时，说明要改什么。',
     brief,
   ]
     .filter(Boolean)
@@ -122,7 +129,18 @@ export class SessionManager {
       session(session: Session): void;
       hives(snapshot: HivesSnapshot): void;
     },
+    /** 应用数据目录，Bot 改动它之前一定要先问。 */
+    private readonly appData?: string,
   ) {}
+
+  /** 每次都读最新的规则和权限，用户中途收紧立刻生效。 */
+  #judge(hive: Hive, thread: Thread, run: Run, request: ToolRequest): Ruling {
+    return judge(request, hive.rules, run.folder, {
+      attached: run.input.files,
+      access: accessOf(hive, thread.threadId),
+      appData: this.appData,
+    });
+  }
 
   /** 记下用户在系统对话框里选过的文件，只有它们能附在消息里。 */
   allowFiles(paths: string[]): void {
@@ -359,7 +377,12 @@ export class SessionManager {
           prompt: resume ? prompt : recap(thread.items, bee.id) + prompt,
           images: options.images,
           cwd: run.folder,
-          instructions: instructionsFor(hive, current, options.brief),
+          instructions: instructionsFor(
+            hive,
+            current,
+            accessOf(hive, thread.threadId),
+            options.brief,
+          ),
           tools: options.tools,
           ...(route ? { model: route.model, gateway: route.gateway } : model ? { model } : {}),
           ...(current.effort ? { effort: current.effort } : {}),
@@ -438,15 +461,14 @@ export class SessionManager {
 
   async #check({ thread, run, beeId }: TurnContext, request: ToolRequest) {
     const hive = this.#hive(thread.hiveId);
-    // 每次都读最新的规则，用户中途收紧立刻生效。
     if (!hive || hive.paused || run.abort.signal.aborted) return 'deny';
-    const { level, rule } = judge(request, hive.rules, run.folder, run.input.files);
+    const { level, rule } = this.#judge(hive, thread, run, request);
     if (level === 'ask' || rule === 'internal') return level;
     await this.#record(
       thread,
       beeId,
       request,
-      level === 'allow' ? '规则允许' : `规则禁止：${ruleName(rule)}`,
+      level === 'allow' ? allowedBy(hive, thread) : `规则禁止：${ruleName(rule)}`,
     );
     if (level === 'deny') this.#finishTool(thread, request.callId, 'denied');
     return level;
@@ -455,9 +477,8 @@ export class SessionManager {
   /** 代理没有问就做完的操作，如实记下来。 */
   async #report({ thread, run, beeId }: TurnContext, request: ToolRequest): Promise<boolean> {
     const hive = this.#hive(thread.hiveId);
-    const allowed =
-      !!hive && judge(request, hive.rules, run.folder, run.input.files).level === 'allow';
-    const basis = allowed ? '规则允许' : '代理没有先问就执行了，已停下';
+    const allowed = !!hive && this.#judge(hive, thread, run, request).level === 'allow';
+    const basis = allowed ? allowedBy(hive, thread) : '代理没有先问就执行了，已停下';
     await this.#record(thread, beeId, request, basis);
     return allowed;
   }
@@ -472,7 +493,7 @@ export class SessionManager {
       kind: 'approval',
       beeId,
       summary: request.summary,
-      rule: ruleName(judge(request, hive.rules, run.folder, run.input.files).rule),
+      rule: ruleName(this.#judge(hive, thread, run, request).rule),
       state: 'pending',
     };
     thread.items.push(item);

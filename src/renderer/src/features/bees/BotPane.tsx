@@ -61,7 +61,13 @@ export function BotPane({
         </div>
       </header>
       <div className="pane-body">
-        <ChatView hive={hive} bee={bee} sessions={sessions} providers={providers} />
+        <ChatView
+          hive={hive}
+          bee={bee}
+          sessions={sessions}
+          providers={providers}
+          dispatch={dispatch}
+        />
         {/* 收起时只是隐藏，没保存的修改还在。 */}
         <BotDetails
           bot={bot}

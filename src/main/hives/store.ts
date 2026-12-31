@@ -49,6 +49,7 @@ export class HiveStore {
   /** 不加入项目也能和 Bot 对话：当作只有它自己、用默认规则的项目，会话和权限不用另写一套。 */
   #solo(bot: Bot): Hive {
     const state = this.#soloStatus.get(bot.id) ?? { status: 'idle', activity: '' };
+    const { access, ...profile } = bot;
     return {
       id: bot.id,
       name: bot.name,
@@ -57,11 +58,12 @@ export class HiveStore {
       paused: false,
       mode: 'orchestrate',
       at: '1970-01-01T00:00:00.000Z',
-      bees: [{ ...bot, ...state }],
+      bees: [{ ...profile, ...state }],
       waggle: [],
       memories: [],
       decisions: [],
       rules: defaultRules(),
+      ...(access ? { access: { [bot.id]: access } } : {}),
     };
   }
 

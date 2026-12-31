@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defaultRules } from '@shared/rules';
+import type { Access } from '@shared/access';
+import { defaultRules, type Rules } from '@shared/rules';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ToolRequest } from '../agents/driver';
 import { judge } from './policy';
@@ -52,7 +53,7 @@ describe('judge', () => {
   it('lets bees read attached files, but not change them or read secrets', () => {
     const attached = ['/elsewhere/a.txt', '~/.ssh/id_rsa'];
     const read = (path: string, kind: 'read' | 'edit' = 'read') =>
-      judge({ callId: '1', kind, summary: '', path }, open, folder, attached).level;
+      judge({ callId: '1', kind, summary: '', path }, open, folder, { attached }).level;
     expect(read('/elsewhere/a.txt')).toBe('allow');
     expect(read('/elsewhere/b.txt')).toBe('ask');
     expect(read('/elsewhere/a.txt', 'edit')).toBe('ask');
@@ -69,6 +70,50 @@ describe('judge', () => {
     expect(command('rm -rf build', guarded).level).toBe('deny');
     expect(command('echo x > a.md', guarded).level).toBe('deny');
     expect(command('echo x >> a.md', guarded).level).toBe('allow');
+  });
+
+  it('tightens or opens the rules by the access of the conversation', () => {
+    const level = (
+      access: Access,
+      kind: ToolRequest['kind'],
+      target: string,
+      rules: Rules = defaultRules(),
+    ) => {
+      const request = { callId: '1', kind, summary: '', path: target, command: target };
+      return judge(request, rules, folder, { access, appData: join(base, 'data') }).level;
+    };
+    expect(level('read', 'read', 'a.md')).toBe('allow');
+    expect(level('read', 'read', '/etc/hosts')).toBe('ask');
+    expect(level('read', 'edit', 'a.md')).toBe('deny');
+    expect(level('read', 'command', 'ls', open)).toBe('deny');
+    expect(level('read', 'other', '')).toBe('deny');
+
+    expect(level('ask', 'read', 'a.md')).toBe('allow');
+    expect(level('ask', 'edit', 'a.md')).toBe('ask');
+    expect(level('ask', 'command', 'ls', open)).toBe('ask');
+    expect(level('ask', 'command', 'ls', { ...open, terminal: 'deny' })).toBe('deny');
+
+    for (const text of ['ls', 'rm -rf build']) expect(level('full', 'command', text)).toBe('allow');
+    for (const path of ['a.md', join(base, 'project-evil/x')]) {
+      expect(level('full', 'write', path), path).toBe('allow');
+    }
+  });
+
+  it('keeps the safety floor and explicit bans with full access', () => {
+    const full = (request: Partial<ToolRequest>, rules: Rules = defaultRules()) =>
+      judge({ callId: '1', kind: 'command', summary: '', ...request }, rules, folder, {
+        access: 'full',
+        appData: join(base, 'data'),
+      }).level;
+    expect(full({ command: 'rm x && git push' })).toBe('ask');
+    expect(full({ kind: 'network' })).toBe('ask');
+    expect(full({ kind: 'other' })).toBe('ask');
+    expect(full({ command: 'cat ~/.ssh/id_rsa' })).toBe('deny');
+    expect(full({ kind: 'read', path: '~/.ssh/config' })).toBe('deny');
+    expect(full({ command: 'ls' }, { ...defaultRules(), terminal: 'deny' })).toBe('deny');
+    expect(full({ kind: 'edit', path: 'a.md' }, { ...open, 'project-files': 'deny' })).toBe('deny');
+    // 角色定义和规则都在应用数据里。
+    expect(full({ kind: 'write', path: join(base, 'data/bots/b/SOUL.md') })).toBe('ask');
   });
 
   it('asks about tools it does not know', () => {

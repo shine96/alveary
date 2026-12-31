@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACCESS_LEVELS } from './access';
 import { RUNTIMES } from './agents';
 import { isLevelAllowed, RULE_IDS, RULE_LEVELS, type RuleId, type Rules } from './rules';
 import { EFFORTS } from './session';
@@ -47,10 +48,12 @@ const bot = z.object({
   ...beeProfile,
   /** 从角色定义里取的一句话，用来显示。 */
   role: line(40),
+  /** 直接和它对话时的权限，用 `accessOf` 读取。项目里的记在项目上。 */
+  access: z.enum(ACCESS_LEVELS).optional(),
 });
 
 /** 加入项目的 Bot。资料和 `bots` 里的保持一致，状态各个项目分开记。 */
-const bee = bot.extend({
+const bee = bot.omit({ access: true }).extend({
   status: z.enum(['running', 'waiting', 'idle', 'failed']),
   /** 一句话说明它此刻在做什么。 */
   activity: z.string(),
@@ -133,6 +136,8 @@ const hive = z.object({
   memories: z.array(memory),
   decisions: z.array(decision),
   rules,
+  /** 每段对话的权限，键是 `threadId`。用 `accessOf` 读取，没有就按规则。 */
+  access: z.record(id, z.enum(ACCESS_LEVELS)).optional(),
 });
 
 export const hiveFile = z.object({
@@ -217,6 +222,13 @@ export const hiveAction = z.discriminatedUnion('type', [
     ...on,
     rule: z.enum(RULE_IDS),
     level: z.enum(RULE_LEVELS),
+  }),
+  /** 设置一段对话的权限。`hiveId` 和 `threadId` 都是 Bot id 时，是直接和它的对话。 */
+  z.object({
+    type: z.literal('access.set'),
+    ...on,
+    threadId: id,
+    access: z.enum(ACCESS_LEVELS),
   }),
 ]);
 

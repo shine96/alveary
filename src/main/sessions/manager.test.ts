@@ -133,6 +133,27 @@ describe('SessionManager', () => {
     expect(bases.map((entry) => entry.basis)).toEqual(['你已拒绝', '你允许了一次']);
   });
 
+  it('follows the access of the conversation, also when it changes midway', async () => {
+    const setAccess = (access: string, threadId = beeId) =>
+      store.dispatch({ type: 'access.set', hiveId, threadId, access });
+    // 团队对话的权限不影响单独对话。
+    await setAccess('full', hiveId);
+    const manager = start([run('make'), run('make test'), run('make all')]);
+    await say(manager);
+    const first = await pending(manager);
+    await setAccess('full');
+    manager.answer(first, true);
+    await finished(manager);
+    expect(executed).toEqual(['make', 'make test', 'make all']);
+    const [last] = (await audit.list(hiveId)).filter((entry) => entry.actor === 'B');
+    expect(last?.basis).toBe('完全访问，没有询问');
+
+    await setAccess('read');
+    await say(manager);
+    await finished(manager);
+    expect(executed).toHaveLength(3);
+  });
+
   it('blocks forbidden actions without asking', async () => {
     const manager = start([run('cat ~/.ssh/id_rsa')]);
     await say(manager);

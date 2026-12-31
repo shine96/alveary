@@ -108,6 +108,7 @@ export function App({ initialSettings }: { initialSettings: Settings }) {
       default:
         return (
           <ChatView
+            dispatch={dispatch}
             hive={current}
             sessions={sessions}
             providers={providers.list ?? []}

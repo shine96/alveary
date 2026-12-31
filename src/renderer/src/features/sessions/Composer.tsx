@@ -1,7 +1,9 @@
+import type { Access } from '@shared/access';
 import type { Provider } from '@shared/providers';
 import { IMAGE_TYPES, type ImageInput, MAX_FILES, MAX_IMAGES, type Skill } from '@shared/session';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { ModelSelect } from '../../components/ModelSelect';
+import { AccessMenu } from './AccessMenu';
 import { toImageInput } from './images';
 import { filterSlash, slashAt } from './slash';
 
@@ -30,6 +32,10 @@ interface ComposerProps {
   threadId: string;
   placeholder: string;
   running: boolean;
+  /** 这段对话的权限，执行中也能改，马上生效。 */
+  access: Access;
+  inProject: boolean;
+  onAccess(access: Access): void;
   /** 有内容可以清空时才有。 */
   onClear?(): void;
   /** 有它才能选模型。 */
@@ -41,6 +47,9 @@ export function Composer({
   threadId,
   placeholder,
   running,
+  access,
+  inProject,
+  onAccess,
   onClear,
   providers,
 }: ComposerProps) {
@@ -343,6 +352,7 @@ export function Composer({
               field.current?.focus();
             }}
           />
+          <AccessMenu value={access} inProject={inProject} onChange={onAccess} />
           {providers && (
             <ModelSelect
               label="模型"

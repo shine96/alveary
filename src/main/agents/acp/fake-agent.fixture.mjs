@@ -265,7 +265,8 @@ const METHODS = {
     servers = params.mcpServers;
     return session();
   },
-  'session/resume': (params) => {
+  'session/resume': async (params) => {
+    if (config.gate) gate = await { dsh: loadDsh, hermes: loadHermes }[config.gate]();
     servers = params.mcpServers;
     if (params.sessionId !== 's1') throw { code: -32002, message: 'Unknown session' };
     return { ...session(), sessionId: undefined };

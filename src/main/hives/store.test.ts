@@ -189,6 +189,32 @@ describe('HiveStore', () => {
     expect(hive?.rules.terminal).toBe('deny');
   });
 
+  it('keeps the access of each conversation, and forgets it when the bot leaves', async () => {
+    const hiveId = await create();
+    const botId = await createBot();
+    await run({ type: 'hive.setBees', hiveId, beeIds: [botId] });
+    const set = (hive: string, threadId: string, access = 'full') =>
+      store.dispatch({ type: 'access.set', hiveId: hive, threadId, access });
+    for (const [hive, thread] of [
+      [hiveId, hiveId],
+      [hiveId, botId],
+      [botId, botId],
+    ] as const) {
+      expect(await set(hive, thread)).toMatchObject({ ok: true });
+    }
+    expect(store.find(hiveId)?.access).toEqual({ [hiveId]: 'full', [botId]: 'full' });
+    expect(store.find(botId)?.access).toEqual({ [botId]: 'full' });
+    expect(await set(hiveId, 'nobody')).toMatchObject({ ok: false });
+    expect(await set(botId, hiveId)).toMatchObject({ ok: false });
+    expect(await set(hiveId, botId, 'everything')).toMatchObject({ ok: false });
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    expect(saved.bots[0].access).toBe('full');
+
+    await run({ type: 'hive.setBees', hiveId, beeIds: [] });
+    await run({ type: 'hive.setBees', hiveId, beeIds: [botId] });
+    expect(store.find(hiveId)?.access).toEqual({ [hiveId]: 'full' });
+  });
+
   it('releases the waiting bee when the user rules, and can take it back', async () => {
     const hiveId = await create();
     await run({ type: 'hive.setBees', hiveId, beeIds: [await createBot()] });

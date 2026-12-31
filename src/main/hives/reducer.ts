@@ -1,3 +1,4 @@
+import { ACCESS } from '@shared/access';
 import type { Bee, Bot, Hive, HiveAction } from '@shared/hive';
 import { defaultRules, isLevelAllowed, LEVEL_LABEL, RULES } from '@shared/rules';
 import { summarizeSoul } from '@shared/soul';
@@ -28,7 +29,10 @@ export interface Reduction extends HiveData {
 /** 不属于任何项目的 Bot 改动，审计记在这个 id 下。 */
 const BOTS_AUDIT = 'bots';
 
-type HiveScoped = Exclude<HiveAction, { type: 'hive.create' | 'hive.remove' | `bot.${string}` }>;
+type HiveScoped = Exclude<
+  HiveAction,
+  { type: 'hive.create' | 'hive.remove' | 'access.set' | `bot.${string}` }
+>;
 
 function find<Item extends { id: string }>(items: Item[], id: string, what: string): Item {
   const item = items.find((candidate) => candidate.id === id);
@@ -124,6 +128,19 @@ export function reduce(data: HiveData, action: HiveAction, context: ReducerConte
         auditTo: [BOTS_AUDIT, ...hivesWith(hives, bot.id)],
       };
     }
+    case 'access.set': {
+      const { hiveId, threadId, access } = action;
+      const audit = (name: string) => `把和“${name}”对话的权限设为“${ACCESS[access].label}”`;
+      const bot = bots.find((candidate) => candidate.id === hiveId);
+      if (bot) {
+        if (threadId !== bot.id) throw new HiveError('找不到这段对话');
+        return done(bot.id, audit(bot.name), { bots: replace(bots, bot.id, { access }) });
+      }
+      const hive = find(hives, hiveId, '个项目');
+      const name = threadId === hive.id ? '整个团队' : find(hive.bees, threadId, '个 Bot').name;
+      const change = { access: { ...hive.access, [threadId]: access } };
+      return done(hive.id, audit(name), { hives: replace(hives, hive.id, change) });
+    }
     default: {
       const hive = find(hives, action.hiveId, '个项目');
       const { change, audit } = reduceHive(hive, bots, action, context);
@@ -141,11 +158,18 @@ export function updateMember(hives: Hive[], botId: string, change: Partial<Bot>)
 }
 
 /** 换成新的成员，并清理离开的 Bot 留下的事项。 */
-function withBees(hive: Hive, bees: Bee[]): Pick<Hive, 'bees' | 'decisions' | 'memories'> {
+function withBees(
+  hive: Hive,
+  bees: Bee[],
+): Pick<Hive, 'bees' | 'decisions' | 'memories' | 'access'> {
   const left = new Set(hive.bees.map((bee) => bee.id));
   for (const bee of bees) left.delete(bee.id);
   return {
     bees,
+    // 重新加入后从默认权限开始，不能悄悄恢复成完全访问。
+    access: Object.fromEntries(
+      Object.entries(hive.access ?? {}).filter(([threadId]) => !left.has(threadId)),
+    ),
     // 已投的票保留，没投的不再等它。
     decisions: hive.decisions.map((decision) => ({
       ...decision,
@@ -189,7 +213,7 @@ function reduceHive(
       const bees = [...new Set(action.beeIds)].map((beeId): Bee => {
         const member = hive.bees.find((bee) => bee.id === beeId);
         if (member) return member;
-        const bot = find(bots, beeId, '个 Bot');
+        const { access, ...bot } = find(bots, beeId, '个 Bot');
         return { ...bot, status: 'idle', activity: '还没有接到工作' };
       });
       const names = bees.map((bee) => bee.name).join('、');

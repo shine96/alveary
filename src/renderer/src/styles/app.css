@@ -1180,6 +1180,44 @@ select.chip {
 .chip:hover:enabled {
   background: var(--soft);
 }
+/* 完全访问时 Bot 不再询问，要一眼看得出来。 */
+.chip-full {
+  border-color: var(--del);
+  color: var(--del);
+}
+.access {
+  position: relative;
+}
+.access-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 5;
+  width: 380px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+.access-item {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.access-item span {
+  display: block;
+}
+.access-item:hover {
+  background: var(--soft);
+}
+.access-item[aria-checked="true"] {
+  background: var(--highlight);
+}
+.access-note {
+  padding: 8px 10px 4px;
+}
 .attachments {
   display: flex;
   flex-wrap: wrap;

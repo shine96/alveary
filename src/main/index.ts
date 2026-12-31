@@ -74,6 +74,7 @@ if (!app.requestSingleInstanceLock()) {
         session: (changed) => broadcast(IPC_EVENT.sessionChanged, changed),
         hives: (changed) => broadcast(IPC_EVENT.hivesChanged, changed),
       },
+      data,
     );
     sessions.restore();
     app.on('will-quit', () => {

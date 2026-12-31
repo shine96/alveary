@@ -1,13 +1,14 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { type Access, openRules } from '@shared/access';
 import type { RuleId, RuleLevel, Rules } from '@shared/rules';
 import type { ToolRequest } from '../agents/driver';
 
 export interface Ruling {
   level: RuleLevel;
   /** 决定结果的那条规则。 */
-  rule: RuleId | 'outside-project' | 'unknown-tool' | 'internal';
+  rule: RuleId | 'outside-project' | 'unknown-tool' | 'internal' | 'read-only';
 }
 
 /** 解析 `~`、相对路径和符号链接。文件还不存在时，解析到最近的上级目录。 */
@@ -58,15 +59,39 @@ const COMMAND_HINTS: [RuleId, RegExp][] = [
 
 const STRICTNESS: RuleLevel[] = ['allow', 'ask', 'deny'];
 
-/**
- * 判断一次工具调用。命中多条规则时取最严的一条。
- * `attached` 是用户附在这条消息里的文件，等于已经同意读取它们，但不包括修改。
- */
+export interface JudgeOptions {
+  /** 用户附在这条消息里的文件，等于已经同意读取它们，但不包括修改。 */
+  attached?: string[];
+  /** 这段对话的权限，默认按规则。 */
+  access?: Access;
+  /** 应用自己的数据，里面有角色定义和这些规则，完全访问时也要先问。 */
+  appData?: string | undefined;
+}
+
+/** 判断一次工具调用。先按规则，再按这段对话的权限收紧或省去询问。 */
 export function judge(
   request: ToolRequest,
   rules: Rules,
   folder: string,
-  attached: string[] = [],
+  options: JudgeOptions = {},
+): Ruling {
+  const { access = 'rules' } = options;
+  if (access === 'full') return judgeByRules(request, openRules(rules), folder, options);
+  const ruling = judgeByRules(request, rules, folder, options);
+  // 上网查资料不改动电脑，照样按“对外发送”的规则。
+  if (['read', 'network', 'internal'].includes(request.kind)) return ruling;
+  if (access === 'read') {
+    return ruling.level === 'deny' ? ruling : { level: 'deny', rule: 'read-only' };
+  }
+  return access === 'ask' && ruling.level === 'allow' ? { ...ruling, level: 'ask' } : ruling;
+}
+
+/** 命中多条规则时取最严的一条。 */
+function judgeByRules(
+  request: ToolRequest,
+  rules: Rules,
+  folder: string,
+  { attached = [], access, appData }: JudgeOptions,
 ): Ruling {
   const strictest = (ids: RuleId[]): Ruling =>
     ids
@@ -100,6 +125,8 @@ export function judge(
       const ruling = strictest(overwrites ? ['project-files', 'destructive'] : ['project-files']);
       // 项目之外没有对应的规则，至少要问一次。
       if (!isInside(path, root) && ruling.level === 'allow') {
+        const guarded = !!appData && isInside(path, realPath(appData, '/'));
+        if (access === 'full' && !guarded) return ruling;
         return { level: 'ask', rule: 'outside-project' };
       }
       return ruling;
