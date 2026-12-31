@@ -50,6 +50,8 @@ export interface Gateway {
 export interface TurnOptions {
   /** `RUNTIMES` 里的 id。一种接入方式可能对应几个代理。 */
   runtimeId: string;
+  /** 同一个 Bot 不会同时执行两轮。 */
+  botId: string;
   prompt: string;
   images: ImageInput[];
   tools: TeamTool[];

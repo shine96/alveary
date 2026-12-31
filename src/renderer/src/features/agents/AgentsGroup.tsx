@@ -55,7 +55,7 @@ export function AgentsGroup() {
             </span>
           </span>
           <span className={runtime.ready ? 'tag tag-ok' : 'tag tag-quiet'}>
-            {runtime.ready ? '可以使用' : runtime.preview ? '试用，还没实测' : '还没接入'}
+            {runtime.ready ? '可以使用' : runtime.preview ? '试用' : '还没接入'}
           </span>
         </div>
       ))}

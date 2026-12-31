@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { setImmediate, setTimeout } from 'node:timers/promises';
@@ -10,19 +10,27 @@ import {
   type ToolRequest,
   type TurnOptions,
 } from '../driver';
-import { killTree } from '../process';
+import { killTree, stopTree } from '../process';
 import { AcpConnection, asObject, type Json, RpcError } from './connection';
 import { type Gate, type GateCall, startGate } from './gate';
-import { type Command, GATED, prepare } from './launch';
+import { type Command, GATED, prepare, shortId } from './launch';
 import { startTeamServer, type TeamServer } from './team-server';
 import { commandLine, Terminals } from './terminals';
-import { describeTool, isTeamCall, mergeCall, type ToolCall, toRequests } from './tools';
+import {
+  describeTool,
+  isTeamCall,
+  isTeamTool,
+  mergeCall,
+  type ToolCall,
+  toRequests,
+} from './tools';
 
 const PROTOCOL_VERSION = 1;
 const AUTH_REQUIRED = -32000;
 const START_TIMEOUT_MS = 60_000;
-/** 会话建好时插件应该已经报到了。 */
 const GATE_TIMEOUT_MS = 15_000;
+/** 后台进程平时要几秒，装好后第一次启动实测过 40 秒。 */
+const WORKER_TIMEOUT_MS = 90_000;
 const CANCEL_GRACE_MS = 3_000;
 /** 每次都问的模式。四家都叫这个名字。 */
 const ASK_MODE = 'default';
@@ -38,6 +46,15 @@ const HOUSE_RULES =
   '不要使用你内置的网页工具和子代理，用了会被立刻停下。需要访问网络时运行终端命令，需要分工时用协作工具。';
 
 type Runtime = (typeof RUNTIMES)[number];
+
+/**
+ * Hermes 把协作工具固定在会话里，工具变了要新开会话，例如切换了编排和蜂巢模式。
+ * 所以把工具的标记附在会话 id 后面。
+ */
+function toolMark({ runtimeId, tools }: TurnOptions): string {
+  if (runtimeId !== 'hermes') return '';
+  return `#${shortId(JSON.stringify(tools.map((tool) => [tool.name, tool.description, tool.input])))}`;
+}
 
 /** 一轮执行。每轮启动一个新进程，结束后关闭，下一轮用会话 id 接着说。 */
 class Turn {
@@ -111,13 +128,52 @@ class Turn {
   async #work(): Promise<void> {
     const { options, command } = this;
     options.signal.throwIfAborted();
-    const child = spawn(command.file, command.args, {
+    if (options.resume && !options.resume.endsWith(toolMark(options))) {
+      throw new SessionLost('协作工具变了');
+    }
+    const settings = {
       cwd: options.cwd,
       env: command.env,
-      stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       windowsHide: true,
+    };
+    const { background } = command;
+    const worker =
+      background && spawn(command.file, background.args, { ...settings, stdio: 'ignore' });
+    try {
+      if (worker && background) await this.#startWorker(worker, background.pidFile);
+      await this.#talk(spawn(command.file, command.args, { ...settings, stdio: 'pipe' }));
+    } catch (error) {
+      throw this.#explain(this.#failure ?? error);
+    } finally {
+      if (worker) await stopTree(worker);
+    }
+  }
+
+  /**
+   * 等后台进程报到，并确认占住数据目录的就是它。
+   * 不然 `hermes acp` 会连上别的后台进程，那里的插件不归这一轮管。
+   */
+  async #startWorker(worker: ChildProcess, pidFile: string): Promise<void> {
+    const { signal } = this.options;
+    const exited = new Promise<never>((_, reject) => {
+      worker.once('error', reject);
+      worker.once('exit', () => reject(new Error('后台进程没能启动')));
+      signal.addEventListener('abort', () => reject(new Error('已停下')), { once: true });
     });
+    exited.catch(() => undefined);
+    const pid = this.gate && (await Promise.race([this.#waitForGate(this.gate), exited]));
+    const deadline = Date.now() + this.gateTimeout;
+    while (true) {
+      const text = await readFile(pidFile, 'utf8').catch(() => '');
+      if (pid && Number(/"pid":\s*(\d+)/.exec(text)?.[1]) === pid) return;
+      if (Date.now() > deadline) throw new Error('后台进程没能启动');
+      await Promise.race([setTimeout(50), exited]);
+    }
+  }
+
+  async #talk(child: ChildProcessWithoutNullStreams): Promise<void> {
+    const { options } = this;
     const connection = new AcpConnection(child, {
       request: (method, params) => this.#onRequest(method, params),
       notification: (method, params) => {
@@ -166,7 +222,7 @@ class Turn {
           setTimeout(CANCEL_GRACE_MS, undefined, { ref: false }),
         ]);
       }
-      throw this.#explain(this.#failure ?? error);
+      throw error;
     } finally {
       this.#over = true;
       options.signal.removeEventListener('abort', abort);
@@ -195,6 +251,9 @@ class Turn {
       return new Error(`${name} 还没有登录。${login ?? '请先在终端里登录'}，然后重试`);
     }
     const text = error instanceof Error ? error.message : String(error);
+    // DeepSeek Harness 没有登录时不用上面的错误码。
+    if (login && /no api key/i.test(text))
+      return new Error(`${name} 还没有登录。${login}，然后重试`);
     return new Error(text.startsWith(name) ? text : `${name}：${text}`);
   }
 
@@ -202,6 +261,7 @@ class Turn {
 
   async #openSession(connection: AcpConnection): Promise<void> {
     const { options } = this;
+    const resume = options.resume?.slice(0, -toolMark(options).length || undefined);
     const hello = await connection.request('initialize', {
       protocolVersion: PROTOCOL_VERSION,
       // 声明这两项后，代理会把读写文件和运行命令交给我们，规则在执行之前就能生效。
@@ -249,11 +309,11 @@ class Turn {
         ? 'session/load'
         : undefined;
     let opened: Json | undefined;
-    if (options.resume && !method) throw new SessionLost('不支持接着上次的会话');
-    if (options.resume && method) {
+    if (resume && !method) throw new SessionLost('不支持接着上次的会话');
+    if (resume && method) {
       try {
-        opened = await connection.request(method, { sessionId: options.resume, ...params });
-        this.#sessionId = options.resume;
+        opened = await connection.request(method, { sessionId: resume, ...params });
+        this.#sessionId = resume;
       } catch (error) {
         if (error instanceof RpcError && error.code === AUTH_REQUIRED) throw error;
         // 不是代理回的错，就是连接断了。
@@ -268,16 +328,19 @@ class Turn {
     }
     if (this.gate) await this.#waitForGate(this.gate);
     await this.#askForEverything(connection, opened);
-    this.#emit({ type: 'session', id: this.#sessionId });
+    this.#emit({ type: 'session', id: this.#sessionId + toolMark(this.options) });
   }
 
   /** 插件没装上时代理不会报错，只是不再来问，所以必须等它报到。 */
-  async #waitForGate(gate: Gate): Promise<void> {
+  async #waitForGate(gate: Gate): Promise<number> {
     const ready = await Promise.race([
-      gate.ready.then(() => true),
-      setTimeout(this.gateTimeout, false, { ref: false }),
+      gate.ready,
+      setTimeout(this.gateTimeout, undefined, { ref: false }),
     ]);
-    if (!ready) throw new Error('没能装上权限检查，不能保证遵守项目规则，所以没有执行');
+    if (ready === undefined) {
+      throw new Error('没能装上权限检查，不能保证遵守项目规则，所以没有执行');
+    }
+    return ready;
   }
 
   /** 代理里的插件来问能不能用一个工具。 */
@@ -285,9 +348,8 @@ class Turn {
     if (!this.#live || this.#over || this.options.signal.aborted) return false;
     const { team, options } = this;
     this.#judged.push({ id, tool });
-    if (team && options.tools.some(({ name }) => tool === `mcp__${team.name}__${name}`)) {
-      return true;
-    }
+    const names = options.tools.map(({ name }) => name);
+    if (team && isTeamTool(tool, team.name, names)) return true;
     const requests = toRequests(describeTool(id, tool, args));
     if (!(await this.#authorize(requests)) || options.signal.aborted) return false;
     if (this.runtime.id === 'hermes') {
@@ -600,7 +662,7 @@ const summaryOf = (call: ToolCall): string =>
 export function acpDriver(
   data: string,
   start: typeof prepare = prepare,
-  gateTimeout = GATE_TIMEOUT_MS,
+  gateTimeout?: number,
 ): AgentDriver {
   return {
     transport: 'acp',
@@ -618,9 +680,21 @@ export function acpDriver(
           ...(model ? { model } : {}),
           ...(gateway ? { gateway } : {}),
           ...(gate ? { gate } : {}),
+          botId: options.botId,
         });
-        team = options.tools.length > 0 ? await startTeamServer(options.tools) : undefined;
-        turn = new Turn(runtime, command, options, team, gate, gateTimeout);
+        // Hermes 按名字记住会话里的工具，换了名字或不再提供，下一轮就会出错。
+        // 所以它每轮都用同一个名字，没有工具也连上。它的目录里没有别的 MCP 服务器。
+        const id = runtime.id === 'hermes' ? shortId(options.botId) : undefined;
+        team =
+          id || options.tools.length > 0 ? await startTeamServer(options.tools, id) : undefined;
+        turn = new Turn(
+          runtime,
+          command,
+          options,
+          team,
+          gate,
+          gateTimeout ?? (command.background ? WORKER_TIMEOUT_MS : GATE_TIMEOUT_MS),
+        );
         yield* turn.run();
       } finally {
         gate?.close();

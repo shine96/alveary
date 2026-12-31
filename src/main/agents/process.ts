@@ -16,3 +16,13 @@ export function killTree(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'
     // 已经结束了。
   }
 }
+
+/** 先请它自己退出，来不及再强制结束。返回时已经退出。 */
+export async function stopTree(child: ChildProcess, graceMs = 5000): Promise<void> {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise<void>((done) => child.once('exit', () => done()));
+  killTree(child);
+  const force = setTimeout(() => killTree(child, 'SIGKILL'), graceMs);
+  await exited;
+  clearTimeout(force);
+}

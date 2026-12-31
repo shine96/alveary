@@ -130,7 +130,9 @@ export function BotFields({ profile, providers, onChange }: BotFieldsProps) {
       <Field
         label="代理"
         hint={
-          runtime?.preview ? '试用：还没有用真实的代理测过，安装方法在“设置 → 代理”。' : undefined
+          runtime?.preview
+            ? '试用：还没有用真实的模型账号测过，安装方法在“设置 → 代理”。'
+            : undefined
         }
       >
         <select value={profile.runtimeId} onChange={(event) => changeRuntime(event.target.value)}>

@@ -80,6 +80,10 @@ describe('launch', () => {
         model: { provider: 'custom:alveary', default: `$\{ALVEARY_MODEL}` },
         plugins: { enabled: ['alveary-gate'] },
       });
+      expect(hermes.background?.args.slice(0, 2)).toEqual(['gateway', 'run']);
+      expect(hermes.env).toMatchObject({ HERMES_YOLO_MODE: '', HERMES_TUI_GATEWAY_URL: '' });
+      const other = await start('hermes', 'hermes', { model: 'm', gateway, gate, botId: 'b' });
+      expect(other.env.HERMES_HOME).not.toBe(hermes.env.HERMES_HOME);
       await expect(start('gone', 'gone')).rejects.toThrow('还没有接入');
       await rm(join(bin, 'qwen'));
       await expect(start('qwen', 'qwen')).rejects.toThrow('没找到');
@@ -152,6 +156,10 @@ describe('tool calls', () => {
     const team = (extra: object) => isTeamCall({ toolCallId: 'c', ...extra }, 'srv', ['tell']);
     expect(team({ title: 'mcp__srv__tell' })).toBe(true);
     expect(team({ title: 'tell (srv MCP Server): {"to":"x"}' })).toBe(true);
+    expect(team({ title: 'mcp__editor_srv_28a2d12a__tell' })).toBe(true);
+    expect(team({ title: 'mcp__editor_srv_28a2d12a__tell: x' })).toBe(true);
+    expect(team({ title: 'mcp__editor_srv_x__tell' })).toBe(false);
+    expect(team({ title: 'mcp__editor_other_28a2d12a__tell' })).toBe(false);
     expect(team({ title: 'mcp__other__tell' })).toBe(false);
     expect(team({ title: 'mcp__srv__tellall' })).toBe(false);
     expect(team({ title: 'run mcp__srv__tell' })).toBe(false);

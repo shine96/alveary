@@ -96,7 +96,7 @@ npm run dev
 | Kimi Code、Qwen Code、CodeBuddy Code、Qoder CLI | [Agent Client Protocol](https://agentclientprotocol.com) | 试用     |
 | 其他代理                                        | [Agent Client Protocol](https://agentclientprotocol.com) | 计划中   |
 
-“试用”指按官方文档写好了，但只用模拟的代理测过。使用前先装好对应的命令并登录：
+“试用”指还没有用真实的模型账号测过。DeepSeek Harness 和 Hermes 已经用真实的程序配合模拟模型在 Mac 上测过，其他几家只用模拟的代理测过。使用前先装好对应的命令并登录：
 
 | 代理           | 安装                                        | 登录                      | 模型                             |
 | -------------- | ------------------------------------------- | ------------------------- | -------------------------------- |

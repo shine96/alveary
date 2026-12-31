@@ -355,6 +355,7 @@ export class SessionManager {
       const attempt = () =>
         driver.runTurn({
           runtimeId: current.runtimeId,
+          botId: bee.id,
           prompt: resume ? prompt : recap(thread.items, bee.id) + prompt,
           images: options.images,
           cwd: run.folder,

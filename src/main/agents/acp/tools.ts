@@ -145,6 +145,17 @@ export function describeTool(id: string, tool: string, args: Json): ToolCall {
   return kind ? { ...call, kind } : call;
 }
 
+/** 协作工具的完整名字。Hermes 会在服务器名前后加上 `editor_` 和一段标记。 */
+export function isTeamTool(name: string, server: string, tools: string[]): boolean {
+  return tools.some(
+    (tool) =>
+      name === `mcp__${server}__${tool}` ||
+      (name.startsWith(`mcp__editor_${server}_`) &&
+        /^[0-9a-f]+$/.test(name.slice(`mcp__editor_${server}_`.length, -`__${tool}`.length)) &&
+        name.endsWith(`__${tool}`)),
+  );
+}
+
 /**
  * 是不是我们自己提供的协作工具。服务器名字是随机的，别的 MCP 服务器冒充不了。
  * 只认工具名开头的位置：标题的其余部分可能是模型写的。
@@ -154,12 +165,11 @@ export function isTeamCall(call: ToolCall, server: string, tools: string[]): boo
   return [call.name, call.title].some(
     (text) =>
       typeof text === 'string' &&
-      tools.some(
-        (tool) =>
-          text === `mcp__${server}__${tool}` ||
-          text.startsWith(`mcp__${server}__${tool} `) ||
-          text === `${tool} (${server} MCP Server)` ||
-          text.startsWith(`${tool} (${server} MCP Server): `),
-      ),
+      (isTeamTool(text.split(/:? /)[0] ?? '', server, tools) ||
+        tools.some(
+          (tool) =>
+            text === `${tool} (${server} MCP Server)` ||
+            text.startsWith(`${tool} (${server} MCP Server): `),
+        )),
   );
 }

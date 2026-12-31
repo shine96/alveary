@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { parseModelRef } from '@shared/providers';
 import type { Effort } from '@shared/session';
 import type { Gateway } from '../agents/driver';
+import { fromChatRequest, toChatChunks, toChatCompletion } from './chat-inbound';
 import { authHeaders, type Connection, describeFailure, isRejectedKey } from './connection';
 import {
   dropConvertedThinking,
@@ -110,8 +111,10 @@ export class ModelGateway {
     const url = new URL(request.url ?? '/', 'http://localhost');
     const { protocol } = route.connection;
     const isMessages = url.pathname === '/v1/messages';
+    // Hermes 只会用 OpenAI 的格式。
+    const isChat = url.pathname === '/v1/chat/completions';
     const isCount = url.pathname === '/v1/messages/count_tokens' && protocol === 'anthropic';
-    if (request.method !== 'POST' || !(isMessages || isCount)) {
+    if (request.method !== 'POST' || !(isMessages || isCount || isChat)) {
       return fail(response, 404, 'not_found_error', 'Not found');
     }
 
@@ -123,7 +126,9 @@ export class ModelGateway {
     }
     const abort = new AbortController();
     response.on('close', () => abort.abort());
-    if (protocol === 'anthropic') {
+    if (isChat) {
+      await this.#chat(route, body, response, abort.signal);
+    } else if (protocol === 'anthropic') {
       await this.#forward(route, url, request, body, response, abort.signal);
     } else {
       await this.#convert(route, body, response, abort.signal);
@@ -176,12 +181,76 @@ export class ModelGateway {
     response.end();
   }
 
-  async #convert(
-    { connection, model, effort }: Route,
+  /** 代理用 OpenAI 的格式请求。先换成 Messages 格式，回复再换回去。 */
+  async #chat(
+    route: Route,
     body: Record<string, unknown>,
     response: ServerResponse,
     signal: AbortSignal,
   ): Promise<void> {
+    const { connection, model } = route;
+    const scope = `${connection.id}:${model}`;
+    const request = fromChatRequest(body, scope, this.#memory);
+    const events =
+      connection.protocol === 'anthropic'
+        ? await this.#messages(connection, { ...request, model }, response, signal)
+        : await this.#converted(route, request, response, signal);
+    if (!events) return;
+    const chunks = toChatChunks(events, model, scope, this.#memory);
+    if (!body.stream) {
+      try {
+        const completion = await toChatCompletion(chunks);
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(completion));
+      } catch (error) {
+        fail(response, 502, 'api_error', `${connection.name}：${reason(error)}`);
+      }
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    const ping = setInterval(() => void write(response, ': ping\n\n'), this.pingMs);
+    try {
+      for await (const chunk of chunks) await write(response, `data: ${JSON.stringify(chunk)}\n\n`);
+      await write(response, 'data: [DONE]\n\n');
+    } catch (error) {
+      if (!signal.aborted) {
+        const failure = { error: { message: `${connection.name}：${reason(error)}` } };
+        await write(response, `data: ${JSON.stringify(failure)}\n\n`);
+      }
+    } finally {
+      clearInterval(ping);
+    }
+    response.end();
+  }
+
+  /** 直接请求 Messages 接口，返回流式事件。失败时已经回复过，返回 `null`。 */
+  async #messages(
+    connection: Connection,
+    body: Record<string, unknown>,
+    response: ServerResponse,
+    signal: AbortSignal,
+  ): Promise<AsyncIterable<Record<string, unknown>> | null> {
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+      'anthropic-version': '2023-06-01',
+      ...authHeaders(connection),
+    };
+    const url = `${connection.baseUrl}/v1/messages`;
+    const upstream = await this.#request(connection, url, headers, body, response, signal);
+    if (!upstream) return null;
+    if (upstream.status < 400) return readEvents(upstream.body);
+    await failUpstream(connection, upstream, response);
+    return null;
+  }
+
+  /** 换成厂商的格式请求，回复换成 Messages 的流式事件。失败时已经回复过，返回 `null`。 */
+  async #converted(
+    { connection, model, effort }: Route,
+    body: Record<string, unknown>,
+    response: ServerResponse,
+    signal: AbortSignal,
+  ): Promise<AsyncIterable<Record<string, unknown> & { type: string }> | null> {
     const target: Target = {
       vendor: connection.vendor,
       model,
@@ -203,7 +272,7 @@ export class ModelGateway {
     while (true) {
       const sent = withoutRefused(converted, refused);
       upstream = await this.#request(connection, url, headers, sent, response, signal);
-      if (!upstream) return;
+      if (!upstream) return null;
       if (upstream.status !== 400 || chat) break;
       const text = await readText(upstream.body, MAX_ERROR);
       // 不会思考的模型两样都不接受，没有验证过的 OpenAI 组织不能要思考摘要。
@@ -212,14 +281,31 @@ export class ModelGateway {
         : /summary|reasoning/i.test(text)
           ? 'summary'
           : '';
-      if (!problem || refused.has(problem)) return failWith(connection, 400, text, response);
+      if (!problem || refused.has(problem)) {
+        failWith(connection, 400, text, response);
+        return null;
+      }
       refused.add(problem);
     }
-    if (upstream.status >= 400) return failUpstream(connection, upstream, response);
+    if (upstream.status >= 400) {
+      await failUpstream(connection, upstream, response);
+      return null;
+    }
 
     const events = readEvents(upstream.body);
     const parts = chat ? readChat(events, target) : readResponses(events, target);
-    const messages = toMessageEvents(parts, model);
+    return toMessageEvents(parts, model);
+  }
+
+  async #convert(
+    route: Route,
+    body: Record<string, unknown>,
+    response: ServerResponse,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { connection } = route;
+    const messages = await this.#converted(route, body, response, signal);
+    if (!messages) return;
     if (!body.stream) {
       try {
         const message = await toMessage(messages);

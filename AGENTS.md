@@ -75,12 +75,16 @@ Alveary 是 Electron 桌面应用：多个 Bot 在**用户自己的电脑上**�
 - 用户附在消息里的文件只能来自系统对话框。Bot 在这一轮读取它们不用再问，修改仍要问，密码文件仍按“密码”规则。
 - 命令文本的识别只能让结果更严，不能用来放行。
 - 不加载用户或项目里的代理设置（Claude Code 用 `settingSources: []`），其中的放行规则和 hooks 会绕过蜂巢规则。
-- 驱动写好并真实运行过之后，才把 `RUNTIMES` 里的 `ready` 改成 `true`。只用模拟代理测过的设 `preview: true`，界面显示“试用”。
+- 驱动写好并真实运行过之后，才把 `RUNTIMES` 里的 `ready` 改成 `true`。没有用真实的模型账号测过的设 `preview: true`，界面显示“试用”。
 - ACP 驱动在 `src/main/agents/acp/`，各代理的启动参数在 `launch.ts`。测试用的模拟代理是 `fake-agent.fixture.mjs`。
 - ACP 代理用自己的账号登录，会读到自己的设置，所以有三层限制，都不能去掉：强制 `default` 模式，切不过去就不执行；文件和终端操作由我们代为执行，执行前重新判断；没有先问就做完的操作用 `report` 检查，规则不允许就停下。
 - 对 ACP 代理只选“允许一次”，不选长期放行。
 - DeepSeek Harness 和 Hermes 默认放行很多工具，所以由 `gate.ts` 在它们里面装一个插件，每次用工具前都来问，问不到就不执行。插件没报到之前不能发出用户的消息。插件源码是 `gate.ts` 里的字符串，启动时写进应用数据目录；`driver.test.ts` 会真实运行它们，其中 Hermes 的要用 `python3`。
 - Hermes 用应用单独给的 `HERMES_HOME`，用不到用户自己的登录，所以必须指定模型（`needsModel`）。
+- `hermes acp` 只是界面，工具在同一个数据目录的 `hermes gateway` 里执行，默认会一直留在后台，沿用第一轮的地址和令牌。所以由驱动每轮启动它、结束时停下，每个 Bot 用单独的目录，并且只认它的报到。
+- Hermes 按数据目录找自己的依赖，换了目录就启动不了。`hermesPython` 先问出装好依赖的 Python，再直接用它启动，`HERMES_INSTALL_STATE_DIR` 保证不会改动用户的安装。
+- Hermes 不自带 Messages 格式要用的包，所以走本机转发的 `/v1/chat/completions`，由 `chat-inbound.ts` 换成 Messages 格式。
+- Hermes 把协作工具固定在会话里。服务器名每轮要相同，工具变了就抛出 `SessionLost` 新开会话。
 - 每种接入方式实现 `src/main/agents/driver.ts` 里的 `AgentDriver`，把各自的协议翻译成 `AgentEvent`。界面和治理层不能出现某个代理专有的字段。
 - 思考内容用 `thinking` 和 `thinking-end` 事件传给会话层，由它合成一段。Claude Code 要设 `display: 'summarized'` 才会返回思考内容。
 - 回答边写边用 `writing` 事件传，`text` 是到目前为止的全部内容，不是增量，因为重试时会从头再写。写完必须再发一个 `text`。界面逐字补上，见 `Answer.tsx`。

@@ -17,8 +17,8 @@ export interface GateCall {
 export interface Gate {
   url: string;
   token: string;
-  /** 代理里的插件已经装好，之后每次用工具都会先来问。 */
-  ready: Promise<void>;
+  /** 代理里的插件已经装好，之后每次用工具都会先来问。值是报到的进程号。 */
+  ready: Promise<number>;
   close(): void;
 }
 
@@ -29,7 +29,7 @@ export interface Gate {
 export async function startGate(decide: (call: GateCall) => Promise<boolean>): Promise<Gate> {
   const token = randomBytes(24).toString('base64url');
   const expected = Buffer.from(`Bearer ${token}`);
-  const ready = Promise.withResolvers<void>();
+  const ready = Promise.withResolvers<number>();
 
   const server = createServer(async (request, response) => {
     try {
@@ -40,7 +40,7 @@ export async function startGate(decide: (call: GateCall) => Promise<boolean>): P
       }
       const body = asObject(JSON.parse(await readText(request, MAX_REQUEST)));
       if (request.url === '/ready') {
-        ready.resolve();
+        ready.resolve(Number(body.pid));
         response.end('{}');
         return;
       }
@@ -129,7 +129,7 @@ export async function apply(ctx) {
     // 别的插件可能直接放行，不再往下传。
     { prepend: true },
   );
-  await post('/ready', {});
+  await post('/ready', { pid: process.pid });
 }
 `;
 
@@ -140,6 +140,7 @@ export async function apply(ctx) {
 export const HERMES_PLUGIN = `import contextlib
 import json
 import os
+import sys
 import urllib.request
 
 # 系统代理不能转发本机地址。
@@ -182,5 +183,7 @@ def _check(tool_name="", args=None, tool_call_id="", **_):
 
 def register(ctx):
     ctx.register_hook("pre_tool_call", _check)
-    _post("/ready", {})
+    # hermes acp 只是界面，也会加载插件，但工具在 hermes gateway 里执行。只有后者装好才算数。
+    if "gateway" in sys.argv[1:]:
+        _post("/ready", {"pid": os.getpid()})
 `;

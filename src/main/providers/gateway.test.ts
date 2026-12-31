@@ -125,6 +125,41 @@ describe('ModelGateway', () => {
     });
   });
 
+  it('accepts OpenAI requests for both kinds of providers', async () => {
+    const ask = async (body: object) =>
+      fetch(`${(await open()).gateway.url}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${(await open()).gateway.token}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }], ...body }),
+      });
+    reply.body = [
+      { type: 'content_block_delta', delta: { type: 'text_delta', text: 'yo' } },
+      { type: 'message_stop' },
+    ]
+      .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+      .join('');
+    expect(await (await ask({})).json()).toMatchObject({
+      choices: [{ message: { content: 'yo' }, finish_reason: 'stop' }],
+    });
+    expect(seen[0]).toMatchObject({
+      url: '/v1/messages',
+      headers: { 'x-api-key': 'real-key', 'anthropic-version': '2023-06-01' },
+      body: { model: 'real-model', messages: [{ role: 'user', content: [{ text: 'hi' }] }] },
+    });
+    expect(await (await ask({ stream: true })).text()).toMatch(/"content":"yo"[\s\S]*\[DONE\]/);
+
+    connection.protocol = 'chat';
+    reply.body =
+      'data: {"choices":[{"delta":{"content":"hey"}}]}\n\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n';
+    expect(await (await ask({})).json()).toMatchObject({
+      choices: [{ message: { content: 'hey' } }],
+    });
+    reply = { status: 401, body: 'bad real-key' };
+    const refused = await ask({ stream: true });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).not.toContain('real-key');
+  });
+
   it('reports a broken stream as an error event', async () => {
     connection.protocol = 'responses';
     reply.body = 'data: {"type":"response.output_text.delta","delta":"h"}\n\n';

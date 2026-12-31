@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { delimiter, dirname, join } from 'node:path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { findCommand, searchPath } from '../detect';
 import type { Gateway } from '../driver';
 import { DSH_PLUGIN, type Gate, HERMES_PLUGIN } from './gate';
@@ -18,6 +20,8 @@ interface LaunchContext {
 interface Launch {
   args: string[];
   env: Record<string, string>;
+  /** 真正执行工具的后台进程。由我们启动，这一轮结束时一起停下。 */
+  background?: Command['background'];
   /** 启动前写进 `home` 的文件。几个 Bot 会同时启动，所以内容固定，会变的放在环境变量里。 */
   files?: Record<string, string>;
 }
@@ -28,6 +32,7 @@ const gateEnv = ({ gate, gateway, model }: LaunchContext): Record<string, string
     ? {
         ALVEARY_MODEL: model,
         ALVEARY_MODEL_URL: gateway.url,
+        ALVEARY_CHAT_URL: `${gateway.url}/v1`,
         ALVEARY_MODEL_TOKEN: gateway.token,
       }
     : {}),
@@ -62,15 +67,20 @@ const HERMES_CONFIG = {
   model: { provider: 'custom:alveary', default: fromEnv('ALVEARY_MODEL') },
   providers: {
     alveary: {
-      api: fromEnv('ALVEARY_MODEL_URL'),
+      // Messages 格式要用的包它不自带，会在第一次用时现场安装，所以用 OpenAI 的格式。
+      api: fromEnv('ALVEARY_CHAT_URL'),
       key_env: 'ALVEARY_MODEL_TOKEN',
-      transport: 'anthropic_messages',
+      transport: 'chat_completions',
       default_model: fromEnv('ALVEARY_MODEL'),
     },
   },
   // 用户可能过很久才回来决定。
   approvals: { mode: 'manual', timeout: 24 * 60 * 60 },
   plugins: { enabled: ['alveary-gate'], hook_callback_timeout: 0 },
+  // 否则每个 Bot 的文件夹里都会下载一批默认插件。
+  security: { allow_lazy_installs: false },
+  // 否则协作工具会被收起来，模型要先搜索才看得到。
+  tools: { tool_search: { enabled: 'off' } },
 };
 
 /** 各代理的启动方式，以官方文档为准。都强制用逐项询问的模式，不管用户自己怎么设。 */
@@ -149,9 +159,27 @@ const LAUNCH: Record<string, (context: LaunchContext) => Launch> = {
   },
   // https://hermes-agent.nousresearch.com/docs/user-guide/features/acp
   // 插件只能装在它的数据目录里。为了不改用户自己的设置，给它单独一个。
+  // `hermes acp` 只是界面，工具在同一个数据目录的 `hermes gateway` 里执行，它会一直留在后台。
+  // 地址和令牌每轮都不同，所以由我们启动它，每个 Bot 用自己的目录，这一轮结束就停下。
   hermes: (context) => ({
     args: ['acp'],
-    env: { ...gateEnv(context), HERMES_HOME: context.home },
+    background: {
+      args: ['gateway', 'run', '--quiet', '--idle-exit', '--sessions-only'],
+      pidFile: join(context.home, 'gateway.pid'),
+    },
+    env: {
+      ...gateEnv(context),
+      HERMES_HOME: context.home,
+      // 直接用它的 Python 启动时要指定，它就不会改动或重建用户装好的依赖。
+      HERMES_INSTALL_STATE_DIR: join(context.home, 'install'),
+      HERMES_DISABLE_LAZY_INSTALLS: '1',
+      // 用户可能设过这些：连到别处的后台进程、全部放行、不加载插件。
+      HERMES_TUI_GATEWAY_URL: '',
+      HERMES_YOLO_MODE: '',
+      HERMES_SAFE_MODE: '',
+      HERMES_IGNORE_USER_CONFIG: '',
+      HERMES_ACCEPT_HOOKS: '',
+    },
     files: {
       // JSON 也是合法的 YAML。
       'config.yaml': JSON.stringify(HERMES_CONFIG),
@@ -202,16 +230,53 @@ export async function resolveShim(
   return { file: node, args: [script] };
 }
 
+export const shortId = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 8);
+
+/**
+ * Hermes 按数据目录找自己的依赖，给它单独的目录就启动不了。
+ * 所以先问它依赖装在哪，再直接用那里的 Python 启动。没有这种结构的安装方式不受影响。
+ */
+export async function hermesPython(command: {
+  file: string;
+  args: string[];
+}): Promise<{ file: string; args: string[] }> {
+  const output = await new Promise<string>((done) => {
+    const args = [...command.args, '--run-module', 'site'];
+    const options = { timeout: 30_000, windowsHide: true };
+    // 旧版本不认识这个参数，当作没有。
+    execFile(command.file, args, options, (_, stdout) => done(stdout)).stdin?.end();
+  }).catch(() => '');
+  for (const [, , quoted = ''] of output.matchAll(/^ +(['"])(.+)\1,$/gm)) {
+    const path = quoted.replaceAll('\\\\', '\\');
+    if (basename(path) !== 'site-packages') continue;
+    const windows = process.platform === 'win32';
+    const venv = resolve(path, windows ? '../..' : '../../..');
+    const python = join(venv, ...(windows ? ['Scripts', 'python.exe'] : ['bin', 'python']));
+    if (!(await isFile(join(venv, 'pyvenv.cfg'))) || !(await isFile(python))) continue;
+    // `-I` 不从当前目录加载模块，否则项目里的同名文件会被执行。
+    return { file: python, args: ['-I', '-m', 'hermes_cli.main'] };
+  }
+  return command;
+}
+
+const isFile = (path: string) =>
+  stat(path).then(
+    (found) => found.isFile(),
+    () => false,
+  );
+
 export interface Command {
   file: string;
   args: string[];
   env: NodeJS.ProcessEnv;
+  /** 要先启动的后台进程，和它写下进程号的文件。 */
+  background?: { args: string[]; pidFile: string };
 }
 
 export async function prepare(
   runtime: { id: string; name: string; command: string },
   data: string,
-  options: Pick<LaunchContext, 'model' | 'gateway' | 'gate'>,
+  options: Pick<LaunchContext, 'model' | 'gateway' | 'gate'> & { botId?: string },
 ): Promise<Command> {
   const launch = LAUNCH[runtime.id];
   if (!launch) throw new Error(`${runtime.name} 还没有接入`);
@@ -220,13 +285,16 @@ export async function prepare(
   if (!path) {
     throw new Error(`这台电脑上没找到 ${runtime.name}，安装方法在“设置 → 代理”里`);
   }
-  const { file, args } = await resolveShim(path, directories);
-  const home = join(data, runtime.id);
+  const shim = await resolveShim(path, directories);
+  const { file, args } = runtime.id === 'hermes' ? await hermesPython(shim) : shim;
+  // 路径不能太长，Unix socket 只允许 100 个字符左右。
+  const own = shortId(options.botId ?? '');
+  const home = runtime.id === 'hermes' ? join(data, runtime.id, own) : join(data, runtime.id);
   await mkdir(home, { recursive: true });
   const rules = join(data, 'ask-first.json');
   // 每次都重写，改过的不算数。
   await writeFile(rules, JSON.stringify(ASK_FIRST));
-  const { args: more, env, files = {} } = launch({ home, rules, ...options });
+  const { args: more, env, files = {}, background } = launch({ home, rules, ...options });
   for (const [name, content] of Object.entries(files)) {
     const target = join(home, name);
     // 另一个 Bot 可能正在读，内容没变就不动它。
@@ -240,6 +308,7 @@ export async function prepare(
   return {
     file,
     args: [...args, ...more],
+    ...(background ? { background: { ...background, args: [...args, ...background.args] } } : {}),
     env: {
       ...process.env,
       PATH: directories.join(delimiter),

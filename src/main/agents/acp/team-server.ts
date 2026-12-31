@@ -17,9 +17,12 @@ export interface TeamServer {
 }
 
 /** 把协作工具做成只有这一轮能用的本机 MCP 服务。 */
-export async function startTeamServer(tools: TeamTool[]): Promise<TeamServer> {
+export async function startTeamServer(
+  tools: TeamTool[],
+  id = randomBytes(4).toString('hex'),
+): Promise<TeamServer> {
   const token = randomBytes(24).toString('base64url');
-  const name = `alveary_${randomBytes(4).toString('hex')}`;
+  const name = `alveary_${id}`;
   const expected = Buffer.from(`Bearer ${token}`);
 
   async function answer(method: string, params: Json): Promise<Json> {

@@ -49,6 +49,7 @@ describe.skipIf(process.platform === 'win32')('acpDriver', () => {
     try {
       for await (const event of driver.runTurn({
         runtimeId: 'kimi',
+        botId: 'bee',
         prompt: JSON.stringify(steps),
         images: [],
         tools: [],
@@ -274,9 +275,13 @@ describe.skipIf(process.platform === 'win32')('agents asked through a plugin', (
     answer?: boolean;
     tools?: TurnOptions['tools'];
     wait?: number;
+    botId?: string;
+    resume?: string;
   }
   async function turn(id: 'dsh' | 'hermes', steps: object[], setup: Setup = {}) {
     const { config, verdict = () => 'ask', answer = true, tools = [], wait } = setup;
+    const { botId = 'bee', resume } = setup;
+    let session = '';
     const log = join(data, 'log.jsonl');
     await rm(log, { force: true });
     const settings = JSON.stringify({ log, gate: id, noModes: id === 'dsh', ...config });
@@ -284,8 +289,9 @@ describe.skipIf(process.platform === 'win32')('agents asked through a plugin', (
     await writeFile(join(data, 'bin', id), script, { mode: 0o755 });
     let error = '';
     try {
-      for await (const _ of acpDriver(join(data, 'agents'), undefined, wait).runTurn({
+      for await (const event of acpDriver(join(data, 'agents'), undefined, wait).runTurn({
         runtimeId: id,
+        botId,
         model: 'm',
         gateway: { url: 'http://127.0.0.1:1', token: 'temporary', official: false },
         prompt: JSON.stringify(steps),
@@ -303,12 +309,15 @@ describe.skipIf(process.platform === 'win32')('agents asked through a plugin', (
           reported.push(request.summary);
           return verdict(request) === 'allow';
         },
-      }));
+        ...(resume ? { resume } : {}),
+      })) {
+        if (event.type === 'session') session = event.id;
+      }
     } catch (caught) {
       error = caught instanceof Error ? caught.message : String(caught);
     }
     const lines = (await readFile(log, 'utf8')).trim().split('\n');
-    return { error, log: lines.map((line) => JSON.parse(line)) };
+    return { error, session, log: lines.map((line) => JSON.parse(line)) };
   }
 
   const shell = { dsh: 'bash', hermes: 'terminal' };
@@ -348,6 +357,43 @@ describe.skipIf(process.platform === 'win32')('agents asked through a plugin', (
       expect(log).toContainEqual({ tools: ['board'] });
     });
   }
+
+  it('hermes: starts a new worker for every turn and stops it afterwards', async () => {
+    const step = { do: 'tool', tool: 'terminal', args: { command: 'ls' } };
+    const seen: { gateway: number; home: string; token: string }[] = [];
+    for (const botId of ['bee', 'bee', 'other']) {
+      const { error, log } = await turn('hermes', [step], { botId });
+      expect(error).toBe('');
+      const worker = log.find((entry) => entry.gateway);
+      expect(() => process.kill(worker.gateway, 0)).toThrow();
+      seen.push(worker);
+    }
+    expect(new Set(seen.map(({ token }) => token)).size).toBe(3);
+    expect(seen[0]?.home).toBe(seen[1]?.home);
+    expect(seen[0]?.home).not.toBe(seen[2]?.home);
+  });
+
+  it('hermes: sends nothing when another worker holds the folder or it cannot start', async () => {
+    const step = { do: 'tool', tool: 'terminal', args: { command: 'ls' } };
+    const other = { gate: 'hermes', otherGateway: process.pid };
+    const taken = await turn('hermes', [step], { config: other, wait: 2000 });
+    expect(taken.error).toContain('后台进程没能启动');
+    expect(taken.log.some((entry) => entry.prompt)).toBe(false);
+    const failed = await turn('hermes', [step], { config: { gatewayFails: true } });
+    expect(failed.error).toContain('后台进程没能启动');
+    expect(failed.log.some((entry) => entry.prompt)).toBe(false);
+  });
+
+  it('hermes: starts a new session when the team tools changed', async () => {
+    const tool = (name: string) => ({ name, description: 'd', input: {}, run: async () => '' });
+    const { session } = await turn('hermes', [], { tools: [tool('board')] });
+    const same = await turn('hermes', [], { tools: [tool('board')], resume: session });
+    expect(same.error).toBe('');
+    expect(same.session).toBe(session);
+    expect(same.log.some(({ method }) => method === 'session/resume')).toBe(true);
+    const changed = await turn('hermes', [], { tools: [tool('tell')], resume: session });
+    expect(changed.error).toContain('协作工具变了');
+  });
 
   it('does not ask twice for the same command, but does for another one', async () => {
     const step = { do: 'tool', tool: 'terminal', args: { command: 'rm x' } };

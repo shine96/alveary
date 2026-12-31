@@ -2,7 +2,7 @@
 // 模拟的 ACP 代理，消息形状按 Kimi Code 和 Qwen Code 的文档与源码写。
 // 用户消息最后一行是 JSON 数组，每项是一步：见下面的 STEPS。
 import { spawn } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
@@ -108,6 +108,24 @@ async function loadHermes() {
     return JSON.parse((await lines.next()).value) === null;
   };
 }
+// Hermes 的工具在 hermes gateway 里执行，它要一直留在后台。
+if (process.argv[2] === 'gateway' && !config.gatewayFails) {
+  if (config.gate !== 'hermes') await new Promise((done) => setTimeout(done, 60_000));
+  const python = spawn('python3', ['-c', HERMES_HOST, 'gateway', 'run'], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  python.stdout.once('data', () => {
+    const pid = config.otherGateway ?? python.pid;
+    writeFileSync(join(process.env.HERMES_HOME, 'gateway.pid'), JSON.stringify({ pid }));
+    log({
+      gateway: python.pid,
+      home: process.env.HERMES_HOME,
+      token: process.env.ALVEARY_GATE_TOKEN,
+    });
+  });
+  await new Promise(() => undefined);
+}
+if (process.argv[2] === 'gateway') process.exit(1);
 let gate;
 
 const STEPS = {
